@@ -24,8 +24,8 @@ nodeGroup: master
 masterService: opensearch-cluster-master
 
 extraEnvs:
-  - name: discovery.type
-    value: single-node
+  # discovery.type is injected by the chart when singleNode=true; don't repeat it
+  # here or the rendered StatefulSet has a duplicate env key (server-side apply rejects it).
   - name: DISABLE_SECURITY_PLUGIN
     value: "true"
   - name: DISABLE_INSTALL_DEMO_CONFIG
