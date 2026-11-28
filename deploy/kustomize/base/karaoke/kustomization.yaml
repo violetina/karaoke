@@ -2,10 +2,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 # Karaoke app base: wraps the existing deploy/k8s tree (namespace, pvc, postgres,
-# deployment, service, rabbitmq) unchanged, then fixes two drift items:
-#   - postgres image pinned to 18-alpine to match the host (dump/restore both ways)
-#   - the API's KARAOKE_PG_URL (committed as a masked `***`) is injected from the
-#     gitignored karaoke-pg Secret instead.
+# deployment, service, rabbitmq) unchanged, pinning the postgres image to 18 to
+# match the host (dump/restore both ways). The API's KARAOKE_PG_URL is a plain
+# value in deploy/k8s/deployment.yaml (same trivial local-dev creds as
+# postgres.yaml); no secret indirection so Argo CD can render from git.
 namespace: karaoke
 
 resources:
@@ -16,16 +16,3 @@ images:
     newTag: dev
   - name: postgres
     newTag: 18-alpine
-
-secretGenerator:
-  - name: karaoke-pg
-    envs:
-      - .pg.env
-    options:
-      disableNameSuffixHash: true
-
-patches:
-  - path: patch-api-pg.yaml
-    target:
-      kind: Deployment
-      name: karaoke-api
