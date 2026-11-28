@@ -39,6 +39,7 @@ K8S_NAMESPACE ?= karaoke
         test test-audio mic-test stats clean clean-tools browse tui browse-log \
         install-audio analyze api ctrl-api mcp dj dashboard dashboard-build desktop-install desktop-uninstall mpris ytmusic-sync \
         k8s-build k8s-load k8s-deploy k8s-seed-db k8s-status k8s-logs k8s-undeploy \
+        kustomize-check kind-backup kind-create kind-deploy kind-status kind-switch kind-rollback \
         upgrade-timings upgrade-timings-dry-run \
         index-youtube-cache db-cleanup db-cleanup-dry-run flatten-counts vector-index vector-index-dry-run vector-status folder-scan \
         mq-port-forward postprocess-worker celery-worker celery-sync-worker celery-flower postprocess-enqueue-all \
@@ -294,6 +295,37 @@ k8s-logs: ## Follow library API pod logs
 k8s-undeploy: ## Remove the karaoke API from the cluster (keeps the PVC)
 	kubectl --context $(KUBE_CONTEXT) delete -k deploy/k8s --ignore-not-found
 
+# --- Blue/green kind upgrade (scripts/kind_bg) -------------------------------
+# COLOR selects the cluster: legacy=karaoke (blue), new=karaoke-green.
+COLOR ?= green
+BG_CLUSTER = $(if $(filter blue legacy,$(COLOR)),karaoke,karaoke-$(COLOR))
+BG_CONTEXT = kind-$(BG_CLUSTER)
+
+kustomize-check: ## Render both blue/green overlays (catches kustomize/helm errors)
+	kubectl kustomize --enable-helm deploy/kustomize/overlays/blue  > /dev/null && echo "blue  overlay OK"
+	kubectl kustomize --enable-helm deploy/kustomize/overlays/green > /dev/null && echo "green overlay OK"
+
+kind-backup: ## Full backup of a cluster (CTX=kind-karaoke)
+	bash scripts/kind_bg/backup.sh $(or $(CTX),$(BG_CONTEXT))
+
+kind-create: ## Create a kind cluster for COLOR (green|blue)
+	kind create cluster --config deploy/kind/cluster-$(COLOR).yaml
+	docker network connect --ip 172.30.0.$(if $(filter blue legacy,$(COLOR)),11,12) karaoke-net $(BG_CLUSTER)-control-plane
+	kind load docker-image $(IMAGE) --name $(BG_CLUSTER)
+
+kind-deploy: ## Render+apply the COLOR overlay (server-side) to its cluster
+	kubectl kustomize --enable-helm deploy/kustomize/overlays/$(COLOR) | \
+		kubectl --context $(BG_CONTEXT) apply --server-side --force-conflicts -f -
+
+kind-status: ## Show pods across all namespaces for COLOR
+	kubectl --context $(BG_CONTEXT) get pods -A
+
+kind-switch: ## Flip active colour (TO=green|blue)
+	bash scripts/kind_bg/switch.sh --to $(TO)
+
+kind-rollback: ## Roll back to the previous colour
+	bash scripts/kind_bg/rollback.sh $(if $(FAST),--fast,)
+
 index-youtube-cache: ## Add cached YouTube downloads to PostgreSQL so they show in browse
 	$(PYTHON) scripts/index_youtube_cache.py
 
@@ -463,7 +495,7 @@ systemd-uninstall: ## Stop and remove the karaoke systemd --user units
 
 dashboards-install: ## Deploy OpenSearch Dashboards 3.8.0 into kind-karaoke and import saved objects
 	helm --kube-context $(KUBE_CONTEXT) upgrade --install opensearch-dashboards opensearch/opensearch-dashboards \
-		--version 3.8.0 -n default -f deploy/opensearch-dashboards-values.yaml --wait --timeout 5m
+		--version 3.8.0 -n default -f deploy/kustomize/base/opensearch-dashboards/values.yaml --wait --timeout 5m
 	ln -sf $(CURDIR)/deploy/systemd/karaoke-dashboards-forward.service $(HOME)/.config/systemd/user/
 	systemctl --user daemon-reload
 	systemctl --user enable --now karaoke-dashboards-forward.service

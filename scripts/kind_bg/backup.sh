@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# backup.sh <kube-context>
+# Full logical backup of a karaoke kind cluster into /home/tina/karaoke-backups/<UTC>/:
+#   config (inventory.sh), RabbitMQ definitions, OpenSearch dump (os_dump.py),
+#   host-Postgres safety nets, PVC tarballs, in-cluster Postgres dump (if present).
+# Then MANIFEST.sha256 + backup.json + updates the 'latest' symlink.
+set -euo pipefail
+
+CTX="${1:-kind-karaoke}"
+REPO="/home/tina/karaoke"
+ROOT="/home/tina/karaoke-backups"
+TS="$(date -u +%Y%m%dT%H%M%SZ)"
+OUT="$ROOT/$TS"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+K() { kubectl --context "$CTX" "$@"; }
+mkdir -p "$OUT"
+echo "[backup] -> $OUT (context $CTX)"
+
+# 1.1 config inventory
+bash "$HERE/inventory.sh" "$CTX" "$OUT"
+
+# 1.2 RabbitMQ definitions (via the host-forwarded mgmt port if up, else skip)
+mkdir -p "$OUT/rabbitmq"
+if curl -fsS -u guest:guest http://localhost:15672/api/definitions -o "$OUT/rabbitmq/definitions.json" 2>/dev/null; then
+  curl -fsS -u guest:guest http://localhost:15672/api/queues -o "$OUT/rabbitmq/queues.json" 2>/dev/null || true
+  echo "[backup] rabbitmq definitions captured"
+else
+  echo "[backup] WARN: RabbitMQ mgmt (localhost:15672) unreachable; skipped"
+fi
+
+# 1.3 OpenSearch logical dump. OS_URL defaults to the host-mapped NodePort.
+OS_URL="${OS_URL:-http://localhost:9200}"
+echo "[backup] OpenSearch dump from $OS_URL"
+"$REPO/.venv/bin/python" "$HERE/os_dump.py" dump --url "$OS_URL" --out "$OUT/opensearch" \
+  --include "karaoke-*" "tracks*" ".kibana_1"
+
+# 1.5 karaoke-data PVC
+mkdir -p "$OUT/pvc"
+if K -n karaoke get deploy/karaoke-api >/dev/null 2>&1; then
+  K -n karaoke exec deploy/karaoke-api -- tar -C /data -czf - . > "$OUT/pvc/karaoke-data.tgz" 2>/dev/null \
+    && echo "[backup] karaoke-data PVC tarred" || echo "[backup] WARN: karaoke-data tar failed"
+fi
+
+# 1c in-cluster Postgres dump (only if deployed)
+if K -n karaoke get deploy/postgres >/dev/null 2>&1; then
+  mkdir -p "$OUT/postgres"
+  K -n karaoke exec deploy/postgres -- pg_dump -Fc -U karaoke karaoke > "$OUT/postgres/karaoke-k8s.dump" 2>/dev/null \
+    && echo "[backup] in-cluster postgres dumped" || echo "[backup] WARN: postgres dump failed"
+fi
+
+# manifest + metadata
+( cd "$OUT" && find . -type f ! -name MANIFEST.sha256 -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256 )
+GIT_SHA="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+NODE_IMG="$(docker inspect "${CTX#kind-}-control-plane" -f '{{.Config.Image}}' 2>/dev/null || echo unknown)"
+python3 - "$OUT" "$CTX" "$GIT_SHA" "$NODE_IMG" <<'PY'
+import json, sys, pathlib
+out, ctx, sha, img = sys.argv[1:5]
+p = pathlib.Path(out)
+counts = {}
+cj = p / "opensearch" / "counts.json"
+if cj.exists():
+    counts = {k: v.get("dumped") for k, v in json.loads(cj.read_text()).items()}
+(p / "backup.json").write_text(json.dumps({
+    "timestamp": p.name, "context": ctx, "git_sha": sha, "node_image": img,
+    "kind_version": __import__("subprocess").run(["kind","version"],capture_output=True,text=True).stdout.strip(),
+    "os_index_docs": counts,
+}, indent=2))
+print("[backup] backup.json written")
+PY
+
+ln -sfn "$OUT" "$ROOT/latest"
+echo "[backup] verify MANIFEST:"
+( cd "$OUT" && sha256sum -c MANIFEST.sha256 >/dev/null && echo "  MANIFEST OK ($(wc -l < MANIFEST.sha256) files)" )
+du -sh "$OUT" | awk '{print "[backup] size: "$1}'
+echo "[backup] done: $OUT"

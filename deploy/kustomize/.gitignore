@@ -1,0 +1,6 @@
+# Local secret material for the kustomize overlays — never commit the real files.
+.pg.env
+obot/.obot.env
+*.secret.env
+charts/
+.charts/
