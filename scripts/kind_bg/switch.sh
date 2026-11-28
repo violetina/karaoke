@@ -39,6 +39,10 @@ fi
 say "2. freeze writers on host"
 for u in $WRITERS; do run "systemctl --user stop $u || true"; done
 if [ "$DRY" = 0 ]; then
+  # safety net: if anything below aborts, do not leave the writers stopped
+  trap 'for u in $WRITERS; do systemctl --user start "$u" >/dev/null 2>&1 || true; done' EXIT
+fi
+if [ "$DRY" = 0 ]; then
   sleep 5
   ready="$(curl -fsS -u guest:guest "$(mq_url "$FROM")/api/queues" | \
     python3 -c 'import json,sys; print(sum(q.get("messages_ready",0) for q in json.load(sys.stdin)))')"
@@ -73,7 +77,7 @@ if [ "$DRY" = 0 ]; then
 fi
 
 say "5. flip dnsmasq names -> $TO"
-run "python3 \"$HERE/hosts.py\" $TO | sudo tee $HOSTS >/dev/null"
+run "sudo -n python3 \"$HERE/hosts.py\" $TO --out $HOSTS"
 run "sudo pkill -HUP dnsmasq || true"
 run "mkdir -p \"$STATE_DIR\""
 run "printf 'color=%s\\ncontext=%s\\nswitched_at=%s\\n' $TO $TO_CTX \"$(date -u +%FT%TZ)\" > $STATE"
@@ -83,13 +87,14 @@ if [ "$DRY" = 0 ]; then
 fi
 
 say "6. restart host clients"
-run "systemctl --user restart karaoke.target"
+run "systemctl --user restart karaoke.target || true"
 
 say "7. post-checks"
 if [ "$DRY" = 0 ]; then
   sleep 5
   curl -fsS "$(os_url "$TO" | sed -E 's#:30920#:30800#')/health" && echo || echo "   API health FAILED"
   for u in $WRITERS; do systemctl --user start "$u" || true; done
+  trap - EXIT
   say "   writers restarted"
 fi
 say "done. $FROM left idle for the rollback window."
