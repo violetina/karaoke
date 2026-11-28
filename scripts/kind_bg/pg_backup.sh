@@ -15,7 +15,22 @@ for forbidden in karaoke karaoke_test; do
   [ "$DST" = "$forbidden" ] && { echo "refusing: target DB '$DST' is protected"; exit 2; }
 done
 
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+# Host Postgres has no role for the desktop user: wrap the host-side psql tools.
+# The systemd --user timer runs as tina, so use passwordless sudo to postgres.
+if [ "$(id -un)" = postgres ]; then
+  PSQL=(/usr/bin/psql); CREATEDB=(/usr/bin/createdb); DROPDB=(/usr/bin/dropdb); PGRESTORE=(/usr/bin/pg_restore)
+else
+  PSQL=(sudo -n -u postgres /usr/bin/psql)
+  CREATEDB=(sudo -n -u postgres /usr/bin/createdb)
+  DROPDB=(sudo -n -u postgres /usr/bin/dropdb)
+  PGRESTORE=(sudo -n -u postgres /usr/bin/pg_restore)
+fi
+
+# Host-side tools run as postgres (sudo), so the dump must be traversable.
+# scratch/ lives under a 700 parent; backups/ is 755 and writable by tina.
+BACKUP_ROOT="${BACKUP_ROOT:-/home/tina/karaoke-backups}"
+work="$(mktemp -d "$BACKUP_ROOT/.pgdump.XXXXXX")"; trap 'rm -rf "$work"' EXIT
+chmod 755 "$work"
 dump="$work/karaoke-k8s.dump"
 
 if ! kubectl --context "$CTX" -n karaoke get deploy/postgres >/dev/null 2>&1; then
@@ -24,18 +39,19 @@ fi
 echo "[pg] dumping in-cluster postgres ($CTX)"
 kubectl --context "$CTX" -n karaoke exec deploy/postgres -- pg_dump -Fc -U karaoke karaoke > "$dump"
 [ -s "$dump" ] || { echo "[pg] empty dump, abort"; exit 1; }
+chmod 644 "$dump"
 
 echo "[pg] restore into $TMP on host"
-dropdb --if-exists "$TMP"
-createdb "$TMP"
-pg_restore --no-owner -d "$TMP" "$dump"
+"${DROPDB[@]}" --if-exists "$TMP"
+"${CREATEDB[@]}" "$TMP"
+"${PGRESTORE[@]}" --no-owner -d "$TMP" "$dump"
 
 echo "[pg] atomic swap -> $DST"
-psql -d postgres -c "ALTER DATABASE $DST RENAME TO $PREV" 2>/dev/null || true
-psql -d postgres -c "ALTER DATABASE $TMP RENAME TO $DST"
-dropdb --if-exists "$PREV"
+"${PSQL[@]}" -d postgres -c "ALTER DATABASE $DST RENAME TO $PREV" 2>/dev/null || true
+"${PSQL[@]}" -d postgres -c "ALTER DATABASE $TMP RENAME TO $DST"
+"${DROPDB[@]}" --if-exists "$PREV"
 
-cnt="$(psql -d "$DST" -Atc 'select count(*) from tracks' 2>/dev/null || echo '?')"
+cnt="$("${PSQL[@]}" -d "$DST" -Atc 'select count(*) from tracks' 2>/dev/null || echo '?')"
 echo "[pg] host $DST ready (tracks=$cnt)"
 
 if [ -n "$OUTDIR" ]; then

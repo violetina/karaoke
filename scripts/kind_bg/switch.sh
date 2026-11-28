@@ -27,6 +27,7 @@ os_url() { [ "$1" = blue ] && echo http://172.30.0.11:30920 || echo http://172.3
 mq_url() { [ "$1" = blue ] && echo http://172.30.0.11:30156 || echo http://172.30.0.12:30156; }
 WRITERS="karaoke-celery-worker karaoke-celery-clap karaoke-celery-sync karaoke-relay karaoke-queue-follow"
 
+STATE_DIR="$(dirname "$STATE")"
 say() { echo "[switch $FROM->$TO] $*"; }
 run() { if [ "$DRY" = 1 ]; then echo "  + $*"; else eval "$*"; fi; }
 
@@ -60,7 +61,7 @@ if [ "$NOSYNC" = 0 ]; then
   run "\"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" dump --url $(os_url "$FROM") --out /tmp/switch-os-$TO --include 'karaoke-*' 'tracks*'"
   run "\"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" load --url $(os_url "$TO") --in /tmp/switch-os-$TO --recreate"
   run "bash \"$HERE/pg_backup.sh\" $FROM_CTX"
-  run "pg_dump -Fc -d karaoke_k8s | kubectl --context $TO_CTX -n karaoke exec -i deploy/postgres -- pg_restore --clean --no-owner -d karaoke"
+  run "sudo -n -u postgres pg_dump -Fc -d karaoke_k8s | kubectl --context $TO_CTX -n karaoke exec -i deploy/postgres -- pg_restore -U karaoke --clean --no-owner --no-privileges -d karaoke"
 else
   say "3. --no-sync: skipping final data sync"
 fi
@@ -74,7 +75,7 @@ fi
 say "5. flip dnsmasq names -> $TO"
 run "python3 \"$HERE/hosts.py\" $TO | sudo tee $HOSTS >/dev/null"
 run "sudo pkill -HUP dnsmasq || true"
-run "mkdir -p $(dirname \"$STATE\")"
+run "mkdir -p \"$STATE_DIR\""
 run "printf 'color=%s\\ncontext=%s\\nswitched_at=%s\\n' $TO $TO_CTX \"$(date -u +%FT%TZ)\" > $STATE"
 if [ "$DRY" = 0 ]; then
   got="$(dig +short os.active.karaoke.internal @127.0.0.1 | head -1)"
