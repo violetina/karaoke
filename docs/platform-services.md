@@ -2,6 +2,8 @@
 
 This document provides a comprehensive map of every service in the Karaoke platform, how they connect across the host and Kubernetes cluster, how the event-driven post-processing pipeline operates, and what controls are available directly inside the Admin Operations TUI (`make admin`).
 
+> Since 2026-11-28 there are two kind clusters and host clients reach them through `*.active.karaoke.internal` names, not the port-forwards described below. See [Blue/green kind upgrade](howto-blue-green-kind-upgrade.md) for the current topology and the switch/rollback runbook. The tables below remain accurate for the legacy blue cluster.
+
 ---
 
 ## 1. End-to-End Topology Schema

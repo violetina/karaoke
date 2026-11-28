@@ -67,6 +67,7 @@ nav:
   - Quickstart runbook: howto-quickstart-runbook.md
   - Architecture: architecture.md
   - Services & Topology: platform-services.md
+  - Blue/green kind upgrade: howto-blue-green-kind-upgrade.md
   - Storage & Data:
       - Database backend: database.md
       - Cache schema: cache-schema.md
