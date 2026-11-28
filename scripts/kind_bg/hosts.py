@@ -37,6 +37,8 @@ def write_atomic(path: str, content: str) -> None:
     d = os.path.dirname(path) or "."
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".karaoke-hosts.")
     try:
+        # dnsmasq drops privileges to the dnsmasq user; mkstemp defaults to 0600.
+        os.fchmod(fd, 0o644)
         with os.fdopen(fd, "w") as fh:
             fh.write(content)
         os.replace(tmp, path)

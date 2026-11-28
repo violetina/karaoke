@@ -44,5 +44,7 @@ def test_write_atomic_replaces(tmp_path):
     p.write_text("old\n")
     hosts.write_atomic(str(p), hosts.render_hosts("green"))
     assert "os.active.karaoke.internal" in p.read_text()
+    # dnsmasq runs unprivileged; an mkstemp-default 0600 file would be unreadable
+    assert p.stat().st_mode & 0o777 == 0o644
     # no leftover temp files
     assert list(tmp_path.iterdir()) == [p]

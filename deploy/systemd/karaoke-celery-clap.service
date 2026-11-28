@@ -1,8 +1,8 @@
 [Unit]
 Description=Karaoke Celery CLAP worker (timbre embeddings and mood, 4 processes)
 Documentation=file:///home/tina/karaoke/docs/howto-post-processing.md
-After=network-online.target karaoke-mq-forward.service
-Wants=network-online.target karaoke-mq-forward.service
+After=network-online.target
+Wants=network-online.target
 PartOf=karaoke.target
 
 [Service]
@@ -10,7 +10,8 @@ Type=simple
 WorkingDirectory=/home/tina/karaoke
 Environment=PYTHONPATH=/home/tina/karaoke/src
 Environment=KARAOKE_ORCHESTRATOR=celery
-Environment=RABBITMQ_HOST=localhost
+Environment=RABBITMQ_HOST=mq.active.karaoke.internal
+Environment=RABBITMQ_PORT=30567
 # Four processes, each holding its own copy of the model (~0.7 GB resident), with
 # two torch threads apiece. One process with four threads used ~40% of a core:
 # the work is dominated by audio decode and per-window scoring, which scale

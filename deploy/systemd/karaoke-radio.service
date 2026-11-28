@@ -1,7 +1,7 @@
 [Unit]
 Description=Karaoke radio mode (songrec recognition and full song processing)
 Documentation=file:///home/tina/karaoke/docs/modes/radio.md
-After=network-online.target karaoke-mq-forward.service
+After=network-online.target
 Wants=network-online.target
 PartOf=karaoke.target
 

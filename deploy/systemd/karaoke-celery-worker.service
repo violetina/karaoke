@@ -1,8 +1,8 @@
 [Unit]
 Description=Karaoke Celery worker (post-processing workflows)
 Documentation=file:///home/tina/karaoke/docs/howto-post-processing.md
-After=network-online.target karaoke-mq-forward.service
-Wants=network-online.target karaoke-mq-forward.service
+After=network-online.target
+Wants=network-online.target
 PartOf=karaoke.target
 
 [Service]
@@ -10,7 +10,8 @@ Type=simple
 WorkingDirectory=/home/tina/karaoke
 Environment=PYTHONPATH=/home/tina/karaoke/src
 Environment=KARAOKE_ORCHESTRATOR=celery
-Environment=RABBITMQ_HOST=localhost
+Environment=RABBITMQ_HOST=mq.active.karaoke.internal
+Environment=RABBITMQ_PORT=30567
 # Pull YouTube cookies from Chrome so downloads/captions authenticate as you (schizoid69@gmail.com).
 Environment="KARAOKE_COOKIES_FROM_BROWSER=chrome+GNOMEKEYRING:Profile 2"
 # Analysis is librosa/numpy; cap thread pools and let Celery manage process concurrency.

@@ -1,8 +1,8 @@
 [Unit]
 Description=Karaoke Celery sync worker (Whisper lyric sync)
 Documentation=file:///home/tina/karaoke/docs/howto-post-processing.md
-After=network-online.target karaoke-mq-forward.service
-Wants=network-online.target karaoke-mq-forward.service
+After=network-online.target
+Wants=network-online.target
 PartOf=karaoke.target
 
 [Service]
@@ -10,7 +10,8 @@ Type=simple
 WorkingDirectory=/home/tina/karaoke
 Environment=PYTHONPATH=/home/tina/karaoke/src
 Environment=KARAOKE_ORCHESTRATOR=celery
-Environment=RABBITMQ_HOST=localhost
+Environment=RABBITMQ_HOST=mq.active.karaoke.internal
+Environment=RABBITMQ_PORT=30567
 # Two Whisper runs with three threads each finish a song far sooner than six
 # single-threaded ones fighting over the slice, and hold two models, not six.
 Environment=OMP_NUM_THREADS=3
