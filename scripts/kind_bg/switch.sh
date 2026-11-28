@@ -25,7 +25,9 @@ TO_CTX="$(ctx "$TO")"; FROM_CTX="$(ctx "$FROM")"
 # per-colour fixed IP: names may still point at FROM when we verify/sync
 os_url() { [ "$1" = blue ] && echo http://172.30.0.11:30920 || echo http://172.30.0.12:30920; }
 mq_url() { [ "$1" = blue ] && echo http://172.30.0.11:30156 || echo http://172.30.0.12:30156; }
-WRITERS="karaoke-celery-worker karaoke-celery-clap karaoke-celery-sync karaoke-relay karaoke-queue-follow"
+# dashboard/webtui are included: the dashboard's POST /api/follow (and the TUI's
+# follow key) can restart karaoke-queue-follow mid-sync and cause count drift.
+WRITERS="karaoke-celery-worker karaoke-celery-clap karaoke-celery-sync karaoke-relay karaoke-queue-follow karaoke-dashboard karaoke-webtui"
 
 STATE_DIR="$(dirname "$STATE")"
 say() { echo "[switch $FROM->$TO] $*"; }
