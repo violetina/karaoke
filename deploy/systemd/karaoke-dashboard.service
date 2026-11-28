@@ -15,7 +15,8 @@ Type=simple
 WorkingDirectory=/home/tina/karaoke
 Environment=PYTHONPATH=/home/tina/karaoke/src
 Environment=DASHBOARD_PORT=8900
-Environment=DASHBOARD_HOST=0.0.0.0
+# Loopback only; the launcher, kiosk and agents all use localhost.
+Environment=DASHBOARD_HOST=127.0.0.1
 ExecStart=/home/tina/karaoke/.venv/bin/python -m karaoke.dashboard_api
 Restart=on-failure
 RestartSec=3
