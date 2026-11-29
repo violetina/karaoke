@@ -102,6 +102,7 @@ nav:
   - Browser cookies: browser-cookies.md
   - Search and weights: search.md
   - Vectors: vectors.md
+  - Artist vector retrieval prototype: artist-retrieval-benchmark.md
   - Search how-to: search-howto.md
   - Troubleshooting: troubleshooting.md
   - Plans & Design:
