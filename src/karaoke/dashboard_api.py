@@ -54,6 +54,10 @@ app.add_middleware(
 # OpenSearch client
 os_client = OpenSearch([OPENSEARCH_URL], timeout=5, max_retries=2)
 CACHE_INDEX = "karaoke-artist-cache"
+ARTIST_RAG_INDEX = "karaoke-artist-rag"
+ARTIST_FETCH = 20      # candidates from each retriever before fusion
+ARTIST_KEEP = 2        # same as the DJ's original artist-cache size
+ARTIST_W_KNN = 12.0    # lexical has no member/side-project fields
 
 
 def ensure_cache_index():
@@ -1621,6 +1625,71 @@ async def list_dj_providers():
     return {"providers": ai_providers.list_providers()}
 
 
+def _artist_fact_lines(s: dict[str, Any]) -> str:
+    info = [f"Artist '{s.get('name')}'"]
+    if s.get("genres"):
+        info.append(f"Genres: {', '.join(s['genres'][:4])}")
+    if s.get("member_names"):
+        info.append(f"Members: {', '.join(s['member_names'][:5])}")
+    if s.get("member_of_names"):
+        info.append(f"Member of: {', '.join(s['member_of_names'][:5])}")
+    if s.get("description"):
+        info.append(f"Bio: {s['description'][:240]}...")
+    return " · ".join(info)
+
+
+def _legacy_artist_docs(query: str, os_c: Any) -> list[dict[str, Any]]:
+    """Original lexical multi_match over the artist cache (fallback)."""
+    res = os_c.search(index=CACHE_INDEX, body={
+        "query": {"multi_match": {"query": query,
+                                  "fields": ["name^3", "aliases^2", "description"],
+                                  "type": "best_fields"}},
+        "size": ARTIST_KEEP,
+    })
+    return [h.get("_source", {}) for h in res.get("hits", {}).get("hits", [])]
+
+
+def _fused_artist_docs(query: str, os_c: Any) -> list[dict[str, Any]]:
+    """Weighted RRF of lexical + kNN over the derived artist-rag index.
+
+    Kept local to the BFF (rather than importing from scripts/) so the live
+    service does not depend on a benchmark script. Explicitly falls back to the
+    old cache query if the derived index is missing or unreachable.
+    """
+    from .embed import embed_text
+
+    vec = embed_text(query)
+    fields = ["name", "aliases", "genres", "member_names", "member_of_names", "description"]
+    try:
+        lex_res = os_c.search(index=ARTIST_RAG_INDEX, body={
+            "size": ARTIST_FETCH, "_source": fields,
+            "query": {"multi_match": {"query": query,
+                                      "fields": ["name^3", "aliases^2", "description"],
+                                      "type": "best_fields"}},
+        })
+        knn_res = os_c.search(index=ARTIST_RAG_INDEX, body={
+            "size": ARTIST_FETCH, "_source": fields,
+            "query": {"knn": {"artist_vector": {"vector": vec, "k": ARTIST_FETCH}}},
+        })
+    except Exception:
+        return _legacy_artist_docs(query, os_c)
+    lex_hits = lex_res.get("hits", {}).get("hits", [])
+    knn_hits = knn_res.get("hits", {}).get("hits", [])
+    scores: dict[str, float] = {}
+    by_id: dict[str, dict[str, Any]] = {}
+    for hits, weight in ((lex_hits, 1.0), (knn_hits, ARTIST_W_KNN)):
+        for rank, hit in enumerate(hits, 1):
+            doc_id = hit.get("_id", "")
+            if not doc_id:
+                continue
+            scores[doc_id] = scores.get(doc_id, 0.0) + weight / (60 + rank)
+            if hit.get("_source"):
+                by_id[doc_id] = hit["_source"]
+    ordered = sorted(scores, key=lambda doc_id: -scores[doc_id])[:ARTIST_KEEP]
+    docs = [by_id[doc_id] for doc_id in ordered if doc_id in by_id]
+    return docs or _legacy_artist_docs(query, os_c)
+
+
 def _retrieve_query_facts(query: str, now_artist: str = "", now_title: str = "") -> str:
     """Retrieve grounded facts from OpenSearch and PostgreSQL matching the user's question."""
     facts = []
@@ -1673,45 +1742,22 @@ def _retrieve_query_facts(query: str, now_artist: str = "", now_title: str = "")
         except Exception:
             pass
 
-    # 1. Search OpenSearch artist cache for any mentioned artists
-    # Same for a suggest question with real recommendations: the fuzzy
-    # searches match the question's own words ("after" -> "Cigarettes After
-    # Sex", "song" -> "Feel This Song") and a small model mixes those names
-    # into its pick, inventing tracks like "Earth to Eve - The Christmas Song".
+    # Same for a suggest question with real recommendations: fuzzy searches
+    # match the question's own words ("after" -> "Cigarettes After Sex") and a
+    # small model mixes those names into its pick.
     skip_fuzzy = analysis_only or (has_recs and not wants_artist)
+
+    # 1. Artist facts from the fused artist-rag retriever. Falls back to the
+    # old cache query if the derived index is unavailable. The skip_fuzzy guard
+    # is unchanged: analysis-only and ready-to-copy suggestion questions must
+    # not get unrelated bands prepended.
     if os_c is not None and not skip_fuzzy:
         try:
-            res = os_c.search(
-                index="karaoke-artist-cache",
-                body={
-                    "query": {
-                        "multi_match": {
-                            "query": query,
-                            "fields": ["name^3", "aliases^2", "description"],
-                            "type": "best_fields",
-                        }
-                    },
-                    "size": 2,
-                },
-            )
-            hits = res.get("hits", {}).get("hits", [])
-            for h in hits:
-                s = h.get("_source", {})
-                a_name = s.get("name")
-                if not a_name:
-                    continue
-                info = [f"Artist '{a_name}'"]
-                if s.get("genres"):
-                    info.append(f"Genres: {', '.join(s['genres'][:4])}")
-                if s.get("member_names"):
-                    info.append(f"Members: {', '.join(s['member_names'][:5])}")
-                if s.get("member_of_names"):
-                    info.append(f"Member of: {', '.join(s['member_of_names'][:5])}")
-                if s.get("description"):
-                    info.append(f"Bio: {s['description'][:240]}...")
-                facts.append(" · ".join(info))
+            for s in _fused_artist_docs(query, os_c):
+                if s.get("name"):
+                    facts.append(_artist_fact_lines(s))
         except Exception:
-            pass
+            _log.debug("dj facts: fused artist retrieval failed", exc_info=True)
 
     # 2. Search OpenSearch library tracks (lyrics / titles / sound) matching the query
     if os_c is not None and not skip_fuzzy:

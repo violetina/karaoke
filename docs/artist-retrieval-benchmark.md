@@ -1,9 +1,8 @@
 # Artist-cache vector retrieval prototype
 
-Status: **prototype / measured, not wired into the AI DJ**. The DJ still queries
-`karaoke-artist-cache` with the lexical `multi_match` in
-`dashboard_api._retrieve_query_facts`. This page records the experiment that
-answers whether embedding the artist cache is worth wiring in.
+Status: **wired into the AI DJ, measured**. `dashboard_api._fused_artist_docs`
+runs lexical + kNN over `karaoke-artist-rag`, fuses with weighted RRF (kNN 12x)
+and falls back to the old lexical query if the derived index is unavailable.
 
 ## What was built
 
@@ -91,6 +90,10 @@ high-confidence gates (member-of and alias).
   measures retrieval consistency more than real-world DJ coverage.
 - The derived index is rebuilt from Postgres/Wikidata-derived data and is
   reproducible; unlike CLAP/audio vectors it does not need `vector_backup.py`.
-- The prototype queries `karaoke-artist-rag` directly. Wiring it into
-  `_retrieve_query_facts` is a separate change and should keep the existing
-  `skip_fuzzy` guard so analysis-only and suggestion questions stay clean.
+- The BFF keeps the fused logic local (`dashboard_api._fused_artist_docs`) so
+  the live service does not import from `scripts/`. The existing `skip_fuzzy`
+  guard is unchanged: analysis-only and ready-to-copy suggestion questions
+  never call the artist retriever. If the RAG index is missing, it falls back
+  to the original `karaoke-artist-cache` multi_match.
+- The DJ keeps two artist facts by default (`ARTIST_KEEP = 2`), matching the
+  old cache query's `size: 2`.

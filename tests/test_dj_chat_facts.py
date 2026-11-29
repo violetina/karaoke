@@ -198,3 +198,48 @@ def test_suggest_with_recs_skips_fuzzy_name_matches(monkeypatch):
                                                 "The Slits", "Typical Girls")
     assert "[QUEUE: Bowie - Heroes]" in facts
     assert "Earth to Eve" not in facts and calls == []
+
+
+class _FusedArtistOS:
+    """Returns a wrong lexical hit and a right kNN hit on the RAG index."""
+
+    def __init__(self, rag_fails=False):
+        self.rag_fails = rag_fails
+        self.indices = []
+
+    def search(self, index, body):
+        self.indices.append(index)
+        if index == dashboard_api.ARTIST_RAG_INDEX:
+            if self.rag_fails:
+                raise RuntimeError("rag index unavailable")
+            is_knn = "knn" in body.get("query", {})
+            if is_knn:
+                hits = [{"_id": "Q127330", "_source": {
+                    "name": "Frank Zappa", "genres": ["experimental rock"],
+                    "member_of_names": ["The Mothers of Invention"]}}]
+            else:
+                hits = [{"_id": "wrong", "_source": {"name": "Unrelated Band"}},
+                        {"_id": "Q127330", "_source": {"name": "Frank Zappa"}}]
+            return {"hits": {"hits": hits}}
+        if index == "karaoke-artist-cache" and self.rag_fails:
+            return {"hits": {"hits": [{"_source": {"name": "Legacy Artist"}}]}}
+        return {"hits": {"hits": []}}
+
+
+def test_rag_retriever_prefers_knn_hit_over_lexical_noise(monkeypatch):
+    monkeypatch.setattr("karaoke.embed.embed_text", lambda text: [0.1] * 384)
+    fake = _FusedArtistOS()
+    monkeypatch.setattr("karaoke.osclient.client", lambda: fake)
+    facts = dashboard_api._retrieve_query_facts("Who is Stucco Holmes?")
+    first = facts.splitlines()[0]
+    assert "Frank Zappa" in first
+    assert "Unrelated Band" not in first
+    assert dashboard_api.ARTIST_RAG_INDEX in fake.indices
+
+
+def test_rag_retriever_falls_back_to_legacy_cache(monkeypatch):
+    monkeypatch.setattr("karaoke.embed.embed_text", lambda text: [0.1] * 384)
+    fake = _FusedArtistOS(rag_fails=True)
+    monkeypatch.setattr("karaoke.osclient.client", lambda: fake)
+    facts = dashboard_api._retrieve_query_facts("Who is Stucco Holmes?")
+    assert "Legacy Artist" in facts
