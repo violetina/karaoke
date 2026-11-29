@@ -12,6 +12,17 @@ semantic/vector search and is always rebuilt from this database.
     the configurable Celery result backend (`celery-results.sqlite`); neither is
     the music library. See [Migration status](#migration-status) for details.
 
+!!! info "Two Postgres instances + one backup DB (since 2026-11-28)"
+    The host `karaoke` database below is what desktop tooling, Celery workers and
+    the MCP server open on `localhost:5432`; it was also the seed source for the
+    cluster. The **in-cluster** `karaoke-api` now has its own Postgres inside kind
+    (`postgres.karaoke.svc.cluster.local:5432`, database `karaoke`, image
+    `postgres:18-alpine`), set through `KARAOKE_PG_URL` in
+    `deploy/k8s/deployment.yaml`. That cluster DB is backed up daily by
+    `karaoke-k8s-pgbackup.timer` into the separate host database `karaoke_k8s`
+    via `scripts/kind_bg/pg_backup.sh`. The live host `karaoke` DB is never the
+    backup target. See [Blue/green kind upgrade](howto-blue-green-kind-upgrade.md).
+
 ## PostgreSQL (current backend)
 
 | Setting | Value |

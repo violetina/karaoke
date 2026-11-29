@@ -35,6 +35,16 @@ This writes `cluster/`, `helm/<release>/`, `k8s/<ns>/`, `secrets/` (mode 600), `
 
 OpenSearch has no `path.repo` on the legacy cluster, so the logical export in `scripts/kind_bg/os_dump.py` writes settings, mappings, aliases and compressed NDJSON per index; `counts.json` is checked before and after every dump. The existing `vector_backup.py` / `backup_opensearch_to_postgres.py` scripts remain a second safety net.
 
+OpenSearch is a single node with no replicas, so a corrupt index is a real risk. The audio-derived indices (`karaoke-clap`, `karaoke-audio`, `karaoke-progression`) are the irreplaceable ones: most embedded tracks no longer have their audio, so they cannot be regenerated. Keep a second copy in Postgres and a portable file:
+
+```bash
+.venv/bin/python scripts/vector_backup.py backup    # OpenSearch -> host Postgres vector_backup table
+.venv/bin/python scripts/vector_backup.py verify    # compares live ids with the backup
+.venv/bin/python scripts/vector_backup.py export /home/tina/karaoke-backups/latest/vectors-$(date -u +%Y%m%dT%H%M%SZ).jsonl.gz
+```
+
+`vector_backup.py` now reads `OPENSEARCH_URL` from the environment (defaulting to `http://os.active.karaoke.internal:30920`), so it follows the active colour. The 2026-11-29 run backed up 38,660 live vectors (39,604 backed-up rows; historical deleted docs remain as restore candidates) and exported 39,604 rows to a 51 MB JSONL.gz under `karaoke-backups/latest/`. `backup_opensearch_to_postgres.py` additionally snapshots `tracks`, `tracks-lines`, `tracks-notes` and the vector indices into `opensearch_snapshots`, but its restore does bulk indexing only — it does not recreate mappings, so use `os_dump.py load --recreate` when restoring a whole index.
+
 ## 2. Render and deploy
 
 ```bash

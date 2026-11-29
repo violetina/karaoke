@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -46,7 +47,7 @@ from karaoke.audio_vector import AUDIO_INDEX  # noqa: E402
 from karaoke.clap_vector import CLAP_INDEX  # noqa: E402
 from karaoke.key_progression import PROGRESSION_INDEX  # noqa: E402
 
-OPENSEARCH_URL = "http://localhost:9200"
+OPENSEARCH_URL = os.environ.get("OPENSEARCH_URL", "http://os.active.karaoke.internal:30920")
 
 #: Only audio-derived indexes. Text indexes are deliberately excluded: they are
 #: rebuildable from Postgres and are two orders of magnitude larger.
