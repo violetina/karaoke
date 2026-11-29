@@ -4,6 +4,15 @@ Status: **wired into the AI DJ, measured**. `dashboard_api._fused_artist_docs`
 runs lexical + kNN over `karaoke-artist-rag`, fuses with weighted RRF (kNN 12x)
 and falls back to the old lexical query if the derived index is unavailable.
 
+New artists found by the postprocess `artist` step are indexed incrementally:
+`postprocess_worker.run_artist_logic` calls `artist_rag.upsert_artists` after the
+structured `artist_index.upsert`, for the same newly fetched MBIDs. It writes a
+cache doc and an embedded RAG doc under the dashboard's id convention (QID, or
+`name_<lower>`), creating the kNN index on first use. This is best effort: an
+OpenSearch or model failure is logged and never holds up the chain. The shared
+module `karaoke.artist_rag` also owns the query bodies and fusion helpers used
+by both the BFF and this benchmark.
+
 ## What was built
 
 - `scripts/bench_artist_retrieval.py` creates a **derived** OpenSearch index

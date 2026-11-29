@@ -54,10 +54,16 @@ app.add_middleware(
 # OpenSearch client
 os_client = OpenSearch([OPENSEARCH_URL], timeout=5, max_retries=2)
 CACHE_INDEX = "karaoke-artist-cache"
-ARTIST_RAG_INDEX = "karaoke-artist-rag"
-ARTIST_FETCH = 20      # candidates from each retriever before fusion
-ARTIST_KEEP = 2        # same as the DJ's original artist-cache size
-ARTIST_W_KNN = 12.0    # lexical has no member/side-project fields
+from .artist_rag import (  # noqa: E402  (after app/client setup)
+    RAG_INDEX as ARTIST_RAG_INDEX,
+    FETCH as ARTIST_FETCH,
+    KEEP as ARTIST_KEEP,
+    W_KNN as ARTIST_W_KNN,
+    embed_text,
+    fused_ids,
+    lexical_body,
+    knn_body,
+)
 
 
 def ensure_cache_index():
@@ -1652,40 +1658,22 @@ def _legacy_artist_docs(query: str, os_c: Any) -> list[dict[str, Any]]:
 def _fused_artist_docs(query: str, os_c: Any) -> list[dict[str, Any]]:
     """Weighted RRF of lexical + kNN over the derived artist-rag index.
 
-    Kept local to the BFF (rather than importing from scripts/) so the live
-    service does not depend on a benchmark script. Explicitly falls back to the
-    old cache query if the derived index is missing or unreachable.
+    Falls back to the old cache query if the derived index is missing or the
+    embedding cannot be computed.
     """
-    from .embed import embed_text
-
-    vec = embed_text(query)
-    fields = ["name", "aliases", "genres", "member_names", "member_of_names", "description"]
     try:
-        lex_res = os_c.search(index=ARTIST_RAG_INDEX, body={
-            "size": ARTIST_FETCH, "_source": fields,
-            "query": {"multi_match": {"query": query,
-                                      "fields": ["name^3", "aliases^2", "description"],
-                                      "type": "best_fields"}},
-        })
-        knn_res = os_c.search(index=ARTIST_RAG_INDEX, body={
-            "size": ARTIST_FETCH, "_source": fields,
-            "query": {"knn": {"artist_vector": {"vector": vec, "k": ARTIST_FETCH}}},
-        })
+        vec = embed_text(query)
+        fields = ["name", "aliases", "genres", "member_names", "member_of_names", "description"]
+        lex_res = os_c.search(index=ARTIST_RAG_INDEX,
+                              body=lexical_body(query, ARTIST_FETCH, fields))
+        knn_res = os_c.search(index=ARTIST_RAG_INDEX,
+                              body=knn_body(vec, ARTIST_FETCH, fields))
     except Exception:
         return _legacy_artist_docs(query, os_c)
     lex_hits = lex_res.get("hits", {}).get("hits", [])
     knn_hits = knn_res.get("hits", {}).get("hits", [])
-    scores: dict[str, float] = {}
-    by_id: dict[str, dict[str, Any]] = {}
-    for hits, weight in ((lex_hits, 1.0), (knn_hits, ARTIST_W_KNN)):
-        for rank, hit in enumerate(hits, 1):
-            doc_id = hit.get("_id", "")
-            if not doc_id:
-                continue
-            scores[doc_id] = scores.get(doc_id, 0.0) + weight / (60 + rank)
-            if hit.get("_source"):
-                by_id[doc_id] = hit["_source"]
-    ordered = sorted(scores, key=lambda doc_id: -scores[doc_id])[:ARTIST_KEEP]
+    by_id = {h["_id"]: h["_source"] for h in lex_hits + knn_hits if h.get("_source")}
+    ordered = fused_ids([h["_id"] for h in lex_hits], [h["_id"] for h in knn_hits])[:ARTIST_KEEP]
     docs = [by_id[doc_id] for doc_id in ordered if doc_id in by_id]
     return docs or _legacy_artist_docs(query, os_c)
 

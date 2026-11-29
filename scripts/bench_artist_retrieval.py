@@ -25,10 +25,19 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-SOURCE_INDEX = "karaoke-artist-cache"
-RAG_INDEX = "karaoke-artist-rag"
-VECTOR_FIELD = "artist_vector"
-MODEL = "all-MiniLM-L6-v2"
+from karaoke.artist_rag import (  # noqa: E402
+    CACHE_INDEX as SOURCE_INDEX,
+    RAG_INDEX,
+    VECTOR_FIELD,
+    MODEL,
+    embedding_text,
+    lexical_body,
+    knn_body,
+    hybrid_body,
+    rank_of,
+    fused_rank,
+)
+
 DEFAULT_URL = os.environ.get("OPENSEARCH_URL", "http://os.active.karaoke.internal:30920")
 QUESTIONS = REPO / "tests" / "data" / "artist_retrieval_questions.jsonl"
 
@@ -61,37 +70,6 @@ def _search(url: str, body: dict[str, Any], size: int = 2000,
 # Pure helpers (unit-tested)
 # ---------------------------------------------------------------------------
 
-def embedding_text(src: dict[str, Any], *, limit: int = 1400) -> str:
-    """Natural language text that describes an artist beyond just its name."""
-    def values(key: str, n: int) -> list[str]:
-        v = src.get(key) or []
-        return [str(x).strip() for x in v[:n] if str(x).strip()]
-
-    side = [str(x.get("name") or "").strip() for x in (src.get("side_projects") or [])[:5]]
-    parts = [
-        str(src.get("name") or ""),
-        *values("aliases", 6),
-        str(src.get("description") or "")[:300],
-        "Genres: " + ", ".join(values("genres", 6)) if src.get("genres") else "",
-        "Main genre: " + str(src.get("main_genre")) if src.get("main_genre") else "",
-        "Members: " + ", ".join(values("member_names", 8)) if src.get("member_names") else "",
-        "Member of: " + ", ".join(values("member_of_names", 8)) if src.get("member_of_names") else "",
-        "Influenced by: " + ", ".join(values("influenced_by_names", 5)) if src.get("influenced_by_names") else "",
-        "Side projects: " + ", ".join(side) if side else "",
-        "Instruments: " + ", ".join(values("instruments", 5)) if src.get("instruments") else "",
-        "Country: " + str(src.get("country")) if src.get("country") else "",
-        "Formed/born: " + str(src.get("began_decade")) if src.get("began_decade") else "",
-    ]
-    seen: set[str] = set()
-    kept = []
-    for p in parts:
-        p = " ".join(p.split())
-        if p and p.lower() not in seen:
-            seen.add(p.lower())
-            kept.append(p)
-    return ". ".join(kept)[:limit]
-
-
 def metrics(ranks: list[int | None], k: int = 5) -> dict[str, float]:
     """Recall@k and MRR@k from 1-based ranks (None = not retrieved)."""
     if not ranks:
@@ -106,63 +84,6 @@ def metrics(ranks: list[int | None], k: int = 5) -> dict[str, float]:
 
 def load_questions(path: Path) -> list[dict[str, str]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
-def lexical_body(query: str, k: int) -> dict[str, Any]:
-    return {
-        "size": k,
-        "_source": False,
-        "query": {
-            "multi_match": {
-                "query": query,
-                "fields": ["name^3", "aliases^2", "description"],
-                "type": "best_fields",
-            }
-        },
-    }
-
-
-def knn_body(vec: list[float], k: int) -> dict[str, Any]:
-    return {"size": k, "_source": False,
-            "query": {"knn": {VECTOR_FIELD: {"vector": vec, "k": k}}}}
-
-
-def hybrid_body(query: str, vec: list[float], k: int) -> dict[str, Any]:
-    return {
-        "size": k,
-        "_source": False,
-        "query": {
-            "hybrid": {
-                "queries": [lexical_body(query, k)["query"], knn_body(vec, k)["query"]],
-                "rank_constant": 60,
-            }
-        },
-    }
-
-
-def rank_of(hits: list[dict[str, Any]], expected: str) -> int | None:
-    for i, hit in enumerate(hits, 1):
-        if hit.get("_id") == expected:
-            return i
-    return None
-
-
-def fused_rank(lex_ids: list[str], knn_ids: list[str], expected: str, *,
-               k: int = 5, rrf: int = 60, w_lex: float = 1.0,
-               w_knn: float = 12.0) -> int | None:
-    """Weighted reciprocal-rank fusion of two ranked id lists.
-
-    Native OpenSearch ``hybrid`` uses equal RRF weights; here the kNN list is
-    deliberately stronger because lexical search has no field for member or
-    side-project names, which is where the DJ's fuzzy query fails.
-    """
-    scores: dict[str, float] = {}
-    for rank, doc_id in enumerate(lex_ids, 1):
-        scores[doc_id] = scores.get(doc_id, 0.0) + w_lex / (rrf + rank)
-    for rank, doc_id in enumerate(knn_ids, 1):
-        scores[doc_id] = scores.get(doc_id, 0.0) + w_knn / (rrf + rank)
-    ordered = sorted(scores, key=lambda doc_id: -scores[doc_id])[:k]
-    return ordered.index(expected) + 1 if expected in ordered else None
 
 
 # ---------------------------------------------------------------------------

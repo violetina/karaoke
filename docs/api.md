@@ -356,6 +356,10 @@ This reference is generated from Python docstrings with `mkdocstrings`.
 
 ::: karaoke.artist_index
 
+## Artist RAG
+
+::: karaoke.artist_rag
+
 ## Stage View
 
 ::: karaoke.stage_view

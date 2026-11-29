@@ -524,6 +524,13 @@ def run_artist_logic(track_id: int, conn) -> str:
             artist_index.upsert(conn, client(), fetched)
         except Exception:
             log.warning("postprocess: artist index update for %s failed", fetched, exc_info=True)
+        try:
+            from . import artist_rag
+            from .osclient import client
+
+            artist_rag.upsert_artists(conn, client(), fetched)
+        except Exception:
+            log.warning("postprocess: artist rag index update for %s failed", fetched, exc_info=True)
     log.info("postprocess: artist for track %s: %s%s", track_id, status,
              f" ({len(fetched)} new)" if fetched else "")
     return status
