@@ -8,9 +8,12 @@ stream) and scores every answer against the library, not by eye.
 
 ## Recommended model
 
-**`qwen2.5:3b`** is the default since 1.12.0. On one song per smart playlist (58 songs,
-5 questions each) it answered 100% of the questions correctly, with a median of 2.6 s for
-a full answer and 2.2 GiB of GPU memory.
+**On this host the default is `qwen3:4b-instruct` since 2026-11-29**, set through the
+`KARAOKE_DJ_MODEL` drop-in described below. The repository's built-in fallback is still
+`qwen2.5:3b` (released as the default in 1.12.0), so a fresh install without the drop-in
+keeps the faster model. On one song per smart playlist (58 songs, 5 questions each) the
+original default answered 100% of the questions correctly, with a median of 2.6 s for a
+full answer and 2.2 GiB of GPU memory.
 
 | model | facts correct | first word | full answer | GPU memory |
 |---|---|---|---|---|
@@ -54,7 +57,7 @@ A clean retry the same day, after host memory had recovered (13 GiB free / 17 Gi
 | `qwen2.5:3b` | 99% (278.5/280) | 1.4 s | **2.4 s** | 3.6 GiB | 0 |
 | `qwen3:4b-instruct` | **100%** (280/280) | 1.9 s | 4.0 s | 5.1 GiB | 0 |
 
-The two baseline misses were genuine: one `suggest` used `[Nirvana - Aneurysm]` instead of the required `[QUEUE: …]` tag, and one `key_bpm` said "B key" without major/minor. `qwen3:4b-instruct` was perfect in all three of its runs (screen, pressured full, clean full) but costs ~1.6 s more per answer and ~1.5 GiB more GPU memory. Since the default's 99–100% varies within noise, this does **not** justify an automatic switch; keep `qwen2.5:3b` unless sub-percent accuracy gains are worth the latency. The default remains `qwen2.5:3b`. Avoid "thinking" models (`qwen3` base tags, `deepseek-r1`, `lfm2.5-thinking`) for a live DJ: they spend 10-70 s before the first visible word, and the 8B ones take about a minute per answer.
+The two baseline misses were genuine: one `suggest` used `[Nirvana - Aneurysm]` instead of the required `[QUEUE: …]` tag, and one `key_bpm` said "B key" without major/minor. `qwen3:4b-instruct` was perfect in all three of its runs (screen, pressured full, clean full) but costs ~1.6 s more per answer and ~1.5 GiB more GPU memory. On 2026-11-29 the host default was deliberately switched to `qwen3:4b-instruct` to take the perfect accuracy despite the latency; the repository fallback remains `qwen2.5:3b`. Avoid "thinking" models (`qwen3` base tags, `deepseek-r1`, `lfm2.5-thinking`) for a live DJ: they spend 10-70 s before the first visible word, and the 8B ones take about a minute per answer.
 
 Reports: `~/.local/share/karaoke/bench/dj-models-20261129-111902-resume-unscreened.*`, `dj-models-20261129-120323-resume-final.*` (memory-pressured) and `dj-models-20261129-130613-resume-final-clean.*` (clean).
 
@@ -63,13 +66,13 @@ Reports: `~/.local/share/karaoke/bench/dj-models-20261129-111902-resume-unscreen
 ```bash
 # persistent (survives restarts)
 mkdir -p ~/.config/systemd/user/karaoke-dashboard.service.d
-printf '[Service]\nEnvironment="KARAOKE_DJ_MODEL=qwen2.5:3b"\n' \
+printf '[Service]\nEnvironment="KARAOKE_DJ_MODEL=qwen3:4b-instruct"\n' \
   > ~/.config/systemd/user/karaoke-dashboard.service.d/dj-model.conf
 systemctl --user daemon-reload && systemctl --user restart karaoke-dashboard.service
 
 # runtime only (the dashboard's model dropdown does the same)
 curl -X POST http://127.0.0.1:8900/api/dj/models -H 'Content-Type: application/json' \
-  -d '{"model":"qwen2.5:3b"}'
+  -d '{"model":"qwen3:4b-instruct"}'
 ```
 
 ## Running the benchmark

@@ -10,6 +10,7 @@
 - 2026-11-28 first switch to green completed: restore test PASS, DNS flipped, clients and writers repointed. Blue stays idle for a 7-day rollback window.
 - 2026-11-29 DNS-only rollback drill passed (`scripts/kind_bg/rollback_test.sh`): green → blue → green, obot tunnel recreated, health check HEALTHY, MCP probe answered through the active names, pod IPs printed for verification. No data was copied.
 - `vector_backup.py` now follows `OPENSEARCH_URL` (active colour); refreshed the audio-vector copy in host Postgres (`vector_backup`) with a portable JSONL.gz export for the single-node OpenSearch risk. Wiki hub TODOs closed with new dashboard, data-plane and smart-playlist pages.
+- AI DJ host default switched to `qwen3:4b-instruct` (100% facts across all 2026-11-29 runs, ~1.6 s slower than `qwen2.5:3b`); persistent `KARAOKE_DJ_MODEL` drop-in set, repository fallback unchanged.
 
 ## 1.12.0 — AI DJ that gets the facts right on small models + one live queue
 
