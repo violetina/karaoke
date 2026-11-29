@@ -97,7 +97,7 @@ YAML
 say "restoring PVC data on target"
 kubectl --context "$TO" apply -f "$OUT/restore-pod.yaml" >/dev/null
 kubectl --context "$TO" -n obot wait --for=condition=Ready pod/obot-restore --timeout=120s >/dev/null
-kubectl --context "$TO" -n obot wait --for=condition=Bound pvc/obot-pvc --timeout=240s >/dev/null
+kubectl --context "$TO" -n obot wait --for=jsonpath='{.status.phase}'=Bound pvc/obot-pvc --timeout=240s >/dev/null
 kubectl --context "$TO" -n obot cp "$BACKUP/pvc/obot-pvc.tgz" obot-restore:/tmp/obot-pvc.tgz
 kubectl --context "$TO" -n obot exec obot-restore -- sh -c 'tar -C /data -xzf /tmp/obot-pvc.tgz && rm /tmp/obot-pvc.tgz'
 kubectl --context "$TO" -n obot delete pod/obot-restore --wait=true >/dev/null
