@@ -105,6 +105,19 @@ Host clients must use the active names, not port-forwards: `.env` has `OPENSEARC
 
 `scripts/kind_bg/rollback.sh [--fast] [--to blue]` delegates to `switch.sh` in reverse. `--fast` maps to `--no-sync` and drops writes made on the new colour; without it the data is synced back. The normal window is 7 days. Blue's legacy `0.0.0.0:9200` hostPort still listens while blue exists, but no host service uses it; it disappears when blue is recreated from `deploy/kind/cluster-blue.yaml`.
 
+### DNS-only rollback test (no data copy)
+
+`scripts/kind_bg/rollback_test.sh` proves the DNS switch path without touching data. It:
+
+1. freezes the host writers and the dashboard/Web TUI for the duration of the drill (so no writes are created on the standby colour);
+2. flips `*.active` names to the other colour, verifies `dig` returns the expected fixed IP, writes the active-cluster state file and restarts `karaoke-obot-tunnel.service`;
+3. prints every relevant pod with its pod IP on both clusters so the switch is visible;
+4. runs `scripts/kind_bg/health_active.sh` (the health check now reads the active context from the state file and uses `*.active` names/NodePorts);
+5. asks the MCP server one question via `scripts/kind_bg/mcp_probe.py` (Streamable HTTP `initialize` + `tools/call get_dj_stats`);
+6. restores the original colour in an EXIT trap and restarts the frozen units.
+
+Run it as `bash scripts/kind_bg/rollback_test.sh`; it restores the original colour even if a step fails. The dashboards probe on blue is informational: legacy blue has no Dashboards NodePort, only green does. The first successful drill ran 2026-11-29: green → blue → green, both health checks HEALTHY, MCP answered `933 tracks, 662 artists, 7358 events`, `drill_exit=0`. Log: `~/.hermes/cache/scratch/rollback-test-execution-2.log`.
+
 ## Pitfalls
 
 - `hosts.py --out` must write mode 0644 — dnsmasq drops privileges to the `dnsmasq` user and cannot read an mkstemp 0600 file.

@@ -8,6 +8,7 @@
 - Two kind clusters: legacy `karaoke` (blue, 172.30.0.11) and `karaoke-green` (172.30.0.12); host clients use `*.active.karaoke.internal` names instead of port-forwards.
 - OpenSearch dump/load tooling (`scripts/kind_bg/os_dump.py`), parity `verify.py`, atomic dnsmasq hosts renderer, `switch.sh` / `rollback.sh`, in-cluster Postgres backed up to host DB `karaoke_k8s` on a daily timer.
 - 2026-11-28 first switch to green completed: restore test PASS, DNS flipped, clients and writers repointed. Blue stays idle for a 7-day rollback window.
+- 2026-11-29 DNS-only rollback drill passed (`scripts/kind_bg/rollback_test.sh`): green → blue → green, obot tunnel recreated, health check HEALTHY, MCP probe answered through the active names, pod IPs printed for verification. No data was copied.
 
 ## 1.12.0 — AI DJ that gets the facts right on small models + one live queue
 
