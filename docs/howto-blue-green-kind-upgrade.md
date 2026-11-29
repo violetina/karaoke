@@ -146,6 +146,7 @@ Run it when the active cluster changes, after the DNS switch has settled. First 
 - `hosts.py --out` must write mode 0644 — dnsmasq drops privileges to the `dnsmasq` user and cannot read an mkstemp 0600 file.
 - dnsmasq re-reads `addn-hosts` files on SIGHUP but not `address=` lines from conf files.
 - `extraPortMappings` only apply at cluster create time and bind `0.0.0.0` unless `listenAddress` is set; new clusters use NodePorts on the fixed IP instead.
+- OpenSearch Dashboards is now at `http://dash.active.karaoke.internal:30601/app/kibana` (or `http://172.30.0.12:30601` while green is active). The old `http://localhost:5601` port-forward is intentionally disabled; the `DOCKER-USER` hardening only drops non-docker traffic to port 9200, not 30601. The NodePort lives on the Docker bridge, so it is host-only, not reachable on the Wi-Fi IP.
 - `backup_opensearch_to_postgres.py --restore` does not recreate mappings; use `os_dump.py load --recreate`.
 - Always pass an explicit `--context`; two clusters make a wrong-context apply easy.
 - Long-lived clients keep the old IP after a DNS flip; restart `karaoke.target`.
