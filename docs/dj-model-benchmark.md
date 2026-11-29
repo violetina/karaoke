@@ -28,9 +28,28 @@ nothing better:
 | gemma3:4b | 99% | 17.7 s |
 | gemma3:1b | 76% (mood 42%) | 3.4 s |
 
-Not yet screened: `ministral-3:3b`, `qwen3:4b-instruct`, `hermes3:3b`, `smollm2:1.7b`,
-`llama3.2:1b`. Avoid "thinking" models (`qwen3` base tags, `deepseek-r1`,
-`lfm2.5-thinking`) for a live DJ: they spend 10-70 s before the first visible word, and the 8B ones take about a minute per answer.
+The second 12-song screen on 2026-11-29 closed the remaining shortlist (`balanced` profile, AC, baseline in the same run):
+
+| model | facts | median TTFT | median total | note |
+|---|---|---|---|---|
+| `qwen2.5:3b` (baseline) | **100%** (57/57) | 2.2 s | 5.3 s | one baseline for comparison |
+| `qwen3:4b-instruct` | **100%** (57/57) | 2.0 s | 4.1 s | fastest perfect model in this screen |
+| `ministral-3:3b` | 97% | 1.8 s | 9.7 s | suggest 85% |
+| `hermes3:3b` | 97% | 1.6 s | 5.0 s | suggest 88% |
+| `smollm2:1.7b` | 92% | 1.2 s | 4.0 s | suggest 71%, one BPM miss |
+| `llama3.2:1b` | 85% | 0.6 s | 1.9 s | suggest 38% |
+| `exaone3.5:2.4b` | 91% | 1.4 s | 4.3 s | suggest 56% |
+
+A full 58-song confirmation of the two perfect screeners was run the same day:
+
+| model | facts | median TTFT | median total | max GPU mem | errors |
+|---|---|---|---|---|---|
+| `qwen2.5:3b` | **100%** (279/280) | 1.9 s | 4.4 s | 4.1 GiB | 0 |
+| `qwen3:4b-instruct` | **100%** (280/280) | 2.5 s | 5.8 s | 5.7 GiB | 0 |
+
+`qwen3:4b-instruct` got every scored answer right, including the one suggest the baseline missed, but its speed ordering **reversed** between the screen (4.1 s vs 5.3 s) and the full run (5.8 s vs 4.4 s). The full run happened under elevated host memory pressure (swap in use, ~1 GiB free RAM) and heat soak, so treat these absolute times as non-comparable; a clean back-to-back rerun is needed before adopting it. The default remains `qwen2.5:3b`. Avoid "thinking" models (`qwen3` base tags, `deepseek-r1`, `lfm2.5-thinking`) for a live DJ: they spend 10-70 s before the first visible word, and the 8B ones take about a minute per answer.
+
+Reports: `~/.local/share/karaoke/bench/dj-models-20261129-111902-resume-unscreened.*` and `dj-models-20261129-120323-resume-final.*`.
 
 ### Setting the default
 
