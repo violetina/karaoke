@@ -76,6 +76,24 @@ answer the script samples CPU %, load, RAM, GPU busy % and GPU memory (VRAM + GT
 A question with no ground truth in the library (no member list, no chords) scores `n/a`
 and is left out of the totals; it is not counted as wrong.
 
+### Suggest is deliberately strict
+
+The DJ prompt hands the model ready-to-copy `[QUEUE: Artist - Title]` lines from
+`suggest_next_tracks`, and every one of those lines resolves through the same
+`find_track_id` / `find_track_id_relaxed` path the scorer uses. The scorer requires
+**exactly one `[QUEUE: …]` tag** naming a library track other than the playing one:
+the dashboard only queues tagged suggestions, so a bare `Artist - Title` in prose
+scores 0 even when that track is in the library.
+
+In the 2026-11-29 screen, every "not in library (invented?)" note was a model
+deviation, not a scorer bug: swapped artist/title (`Reducer - Pigs Pigs…` for the
+library's `Pigs Pigs Pigs Pigs Pigs Pigs Pigs – Reducer`), a typo
+(`fluorescents adolescent` vs the library's `flourescent adolescent (2007)`), a
+wrong artist (`Florence + The Machine – The Scientist` is a Coldplay song), or a
+real-world song absent from this library (`Metallica – The Thing That Should Not
+Be`, `Depeche Mode – Everything Counts`). Don't loosen the scorer to accept those,
+or the benchmark stops measuring whether the DJ copies the grounded queue line.
+
 ## What the benchmark found in the DJ itself
 
 When several models fail on the **same songs**, the cause is the tooling, not the models.
