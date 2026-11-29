@@ -128,6 +128,19 @@ Host clients must use the active names, not port-forwards: `.env` has `OPENSEARC
 
 Run it as `bash scripts/kind_bg/rollback_test.sh`; it restores the original colour even if a step fails. The dashboards probe on blue is informational: legacy blue has no Dashboards NodePort, only green does. The first successful drill ran 2026-11-29: green → blue → green, both health checks HEALTHY, MCP answered `933 tracks, 662 artists, 7358 events`, `drill_exit=0`. Log: `~/.hermes/cache/scratch/rollback-test-execution-2.log`.
 
+## 7. Single-instance Obot cut-over
+
+Obot and obot-mcp are **not** blue/green: the tunnel token can register only one active tunnel, so two live instances would fight. They follow the main switch as a separate, one-way cut-over. `scripts/kind_bg/migrate_obot.sh [FROM_CTX] [TO_CTX]` makes this repeatable (default `kind-karaoke` → `kind-karaoke-green`):
+
+1. backs up the 8Gi `obot-pvc` from the source to `<backup>/pvc/obot-pvc.tgz`;
+2. sanitizes the captured manifests/secrets with `scripts/kind_bg/obot_manifest.py` (strips cluster-bound PVC annotations, sets `OBOT_SERVER_HOSTNAME` to the target node IP, starts Deployments at 0 replicas);
+3. scales source Obot and obot-mcp to 0 **before** starting the target, so only one tunnel is registered;
+4. applies secrets, RBAC, services, PVC and deployments on the target, restores the PVC via a one-shot helper pod, then scales the target up;
+5. rewrites only `OBOT_BASE_URL` in `~/.config/obot/tunnel.env` to the target node (mode 600 preserved), restarts `karaoke-obot-tunnel.service` and probes the MCP over the moved tunnel;
+6. leaves the source scaled down until it retires; an EXIT trap restores the source if the script fails **before** the tunnel is repointed.
+
+Run it when the active cluster changes, after the DNS switch has settled. First execution 2026-11-29 moved Obot from blue to green: both pods Running on green, blue at 0 replicas, tunnel on `172.18.0.3:30080`, MCP answered `933 tracks, 662 artists, 7358 events`. The captured PVC manifest has a `WaitForFirstConsumer` claim, so the helper pod must exist before waiting for the PVC phase to become `Bound`.
+
 ## Pitfalls
 
 - `hosts.py --out` must write mode 0644 — dnsmasq drops privileges to the `dnsmasq` user and cannot read an mkstemp 0600 file.
