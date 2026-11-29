@@ -61,6 +61,28 @@ The two baseline misses were genuine: one `suggest` used `[Nirvana - Aneurysm]` 
 
 Reports: `~/.local/share/karaoke/bench/dj-models-20261129-111902-resume-unscreened.*`, `dj-models-20261129-120323-resume-final.*` (memory-pressured) and `dj-models-20261129-130613-resume-final-clean.*` (clean).
 
+### After the fused artist retriever was wired in (2026-11-29 16:51)
+
+Full 58-song run (`balanced`, AC, 9.4 GiB available). The live runtime default was
+`smollm2:1.7b` before the dashboard restart needed to load the new code; that runtime
+choice was restored with `POST /api/dj/models` before the benchmark. The persistent
+drop-in remains `qwen3:4b-instruct`.
+
+| model | facts | median TTFT | median total | max GPU mem | errors |
+|---|---|---|---|---|---|
+| `smollm2:1.7b` (runtime default) | 89% (248.2/280) | 1.1 s | **3.7 s** | 5.8 GiB | 1 (chords timeout) |
+| `qwen3:4b-instruct` | **100%** (279.5/280) | 2.0 s | 5.0 s | 5.3 GiB | 0 |
+
+| model | key_bpm | mood | chords | artist | suggest |
+|---|---|---|---|---|---|
+| `smollm2:1.7b` | 93% | 91% | 93% | 98% | 69% |
+| `qwen3:4b-instruct` | **100%** | **100%** | **100%** | 99% | **100%** |
+
+`qwen3:4b-instruct`'s only low score was one artist answer with 1/2 members
+(Django Reinhardt / Stéphane Grappelli), one of the four known retrieval misses in
+the artist-rag benchmark; the small model's single error was a `chords` timeout,
+not a wrong answer. Report: `dj-models-20261129-165142-smart-playlists.{md,json}`.
+
 ### Setting the default
 
 ```bash
