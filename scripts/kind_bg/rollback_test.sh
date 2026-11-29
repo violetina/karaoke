@@ -27,6 +27,7 @@ print_pods() {
   local colour="$1" c
   c="$(ctx "$colour")"
   echo "--- pods on $colour ($c) ---"
+  echo "NAMESPACE NAME POD_IP NODE STATUS"
   kubectl --context "$c" get nodes -o custom-columns='NODE:.metadata.name,IP:.status.addresses[?(@.type=="InternalIP")].address,K8S:.status.nodeInfo.kubeletVersion' --no-headers 2>/dev/null || true
   kubectl --context "$c" get pods -A \
     -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,POD_IP:.status.podIP,NODE:.spec.nodeName,STATUS:.status.phase' \
@@ -85,6 +86,9 @@ say "step 2/4: health check against $TARGET"
 say "step 3/4: ask a question through the MCP"
 python3 "$HERE/mcp_probe.py"
 
-say "step 4/4: probe API/Dashboards via the active names"
+say "step 4/4: probe API via the active name"
 curl -fsS http://api.active.karaoke.internal:30800/health; echo
-curl -fsS -o /dev/null -w 'dashboards %{http_code}\n' http://dash.active.karaoke.internal:30601/app/kibana
+# Legacy blue has no Dashboards NodePort (only green does), so this probe is
+# informational: a connection failure there is not a failed drill.
+curl -fsS -o /dev/null -w 'dashboards %{http_code}\n' http://dash.active.karaoke.internal:30601/app/kibana \
+  || echo "dashboards not exposed on $TARGET (legacy blue has no NodePort)"
