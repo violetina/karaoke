@@ -47,9 +47,16 @@ A full 58-song confirmation of the two perfect screeners was run the same day:
 | `qwen2.5:3b` | **100%** (279/280) | 1.9 s | 4.4 s | 4.1 GiB | 0 |
 | `qwen3:4b-instruct` | **100%** (280/280) | 2.5 s | 5.8 s | 5.7 GiB | 0 |
 
-`qwen3:4b-instruct` got every scored answer right, including the one suggest the baseline missed, but its speed ordering **reversed** between the screen (4.1 s vs 5.3 s) and the full run (5.8 s vs 4.4 s). The full run happened under elevated host memory pressure (swap in use, ~1 GiB free RAM) and heat soak, so treat these absolute times as non-comparable; a clean back-to-back rerun is needed before adopting it. The default remains `qwen2.5:3b`. Avoid "thinking" models (`qwen3` base tags, `deepseek-r1`, `lfm2.5-thinking`) for a live DJ: they spend 10-70 s before the first visible word, and the 8B ones take about a minute per answer.
+A clean retry the same day, after host memory had recovered (13 GiB free / 17 GiB available, `balanced`, AC), produced a **fair** comparison:
 
-Reports: `~/.local/share/karaoke/bench/dj-models-20261129-111902-resume-unscreened.*` and `dj-models-20261129-120323-resume-final.*`.
+| model | facts | median TTFT | median total | max GPU mem | errors |
+|---|---|---|---|---|---|
+| `qwen2.5:3b` | 99% (278.5/280) | 1.4 s | **2.4 s** | 3.6 GiB | 0 |
+| `qwen3:4b-instruct` | **100%** (280/280) | 1.9 s | 4.0 s | 5.1 GiB | 0 |
+
+The two baseline misses were genuine: one `suggest` used `[Nirvana - Aneurysm]` instead of the required `[QUEUE: …]` tag, and one `key_bpm` said "B key" without major/minor. `qwen3:4b-instruct` was perfect in all three of its runs (screen, pressured full, clean full) but costs ~1.6 s more per answer and ~1.5 GiB more GPU memory. Since the default's 99–100% varies within noise, this does **not** justify an automatic switch; keep `qwen2.5:3b` unless sub-percent accuracy gains are worth the latency. The default remains `qwen2.5:3b`. Avoid "thinking" models (`qwen3` base tags, `deepseek-r1`, `lfm2.5-thinking`) for a live DJ: they spend 10-70 s before the first visible word, and the 8B ones take about a minute per answer.
+
+Reports: `~/.local/share/karaoke/bench/dj-models-20261129-111902-resume-unscreened.*`, `dj-models-20261129-120323-resume-final.*` (memory-pressured) and `dj-models-20261129-130613-resume-final-clean.*` (clean).
 
 ### Setting the default
 
