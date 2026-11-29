@@ -33,6 +33,14 @@ def count(os_url: str, idx: str) -> int:
     return _get(f"{os_url}/{idx}/_count")["count"]
 
 
+def kibana_alias(os_url: str) -> bool:
+    """Dashboards reads saved objects through .kibana -> .kibana_1."""
+    try:
+        return any(k == ".kibana_1" for k in _get(f"{os_url}/_alias/.kibana"))
+    except Exception:
+        return False
+
+
 def mapping(os_url: str, idx: str) -> dict:
     return _get(f"{os_url}/{idx}/_mapping")[idx]["mappings"]
 
@@ -59,6 +67,10 @@ def main(argv=None) -> int:
     a_idx, b_idx = set(indices(args.a_os)), set(indices(args.b_os))
     if a_idx != b_idx:
         rows.append(("index set", "FAIL", f"only-a={sorted(a_idx-b_idx)} only-b={sorted(b_idx-a_idx)}"))
+    for label, url in (("a", args.a_os), ("b", args.b_os)):
+        ok = kibana_alias(url)
+        rows.append((f"kibana alias {label}", "ok" if ok else "FAIL",
+                     ".kibana -> .kibana_1" if ok else "missing or concrete index"))
     for idx in sorted(a_idx & b_idx):
         ca, cb = count(args.a_os, idx), count(args.b_os, idx)
         rows.append((f"count {idx}", "ok" if ca == cb else "FAIL", f"a={ca} b={cb}"))

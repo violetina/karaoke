@@ -33,6 +33,12 @@ STATE_DIR="$(dirname "$STATE")"
 say() { echo "[switch $FROM->$TO] $*"; }
 run() { if [ "$DRY" = 1 ]; then echo "  + $*"; else eval "$*"; fi; }
 
+# The logical dump/load does not preserve aliases or dashboard time ranges.
+repair_dashboards() {
+  "$REPO/.venv/bin/python" "$HERE/repair_dashboards.py" \
+    --source "$1" --target "$2" --context "$3"
+}
+
 say "1. preflight: target $TO_CTX ready"
 if [ "$DRY" = 0 ]; then
   kubectl --context "$TO_CTX" wait --for=condition=Ready pod --all -A --timeout=180s >/dev/null
@@ -66,6 +72,11 @@ if [ "$NOSYNC" = 0 ]; then
   say "3. final sync $FROM -> $TO (OpenSearch + Postgres)"
   run "\"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" dump --url $(os_url "$FROM") --out /tmp/switch-os-$TO --include 'karaoke-*' 'tracks*'"
   run "\"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" load --url $(os_url "$TO") --in /tmp/switch-os-$TO --recreate"
+  if [ "$DRY" = 0 ]; then
+    repair_dashboards "$(os_url "$FROM")" "$(os_url "$TO")" "$TO_CTX"
+  else
+    echo "  + repair dashboards aliases and time ranges on $TO_CTX"
+  fi
   run "bash \"$HERE/pg_backup.sh\" $FROM_CTX"
   run "sudo -n -u postgres pg_dump -Fc -d karaoke_k8s | kubectl --context $TO_CTX -n karaoke exec -i deploy/postgres -- pg_restore -U karaoke --clean --no-owner --no-privileges -d karaoke"
 else

@@ -13,6 +13,7 @@
 - AI DJ host default switched to `qwen3:4b-instruct` (100% facts across all 2026-11-29 runs, ~1.6 s slower than `qwen2.5:3b`); persistent `KARAOKE_DJ_MODEL` drop-in set, repository fallback unchanged.
 - `docs/architecture.md` deployment boundary updated for blue/green kind clusters, `*.active` NodePort names, in-cluster Postgres and the backup layers; the raw wiki capture was re-ingested with the corrected sha256.
 - Obot/obot-mcp moved to green as a single-instance cut-over (`scripts/kind_bg/migrate_obot.sh`): PVC restored, source scaled to 0, tunnel repointed to `172.18.0.3:30080`, MCP verified. This is now part of the blue/green upgrade procedure.
+- Dashboards repair added to the switch (`scripts/kind_bg/repair_dashboards.py`): copies data-view aliases, fixes `.kibana -> .kibana_1`, and sets saved dashboards to `now-10y` so panels show data instead of "No results". `verify.py` now checks the `.kibana` alias.
 
 ## 1.12.0 — AI DJ that gets the facts right on small models + one live queue
 

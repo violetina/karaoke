@@ -77,7 +77,9 @@ Never switch without a passing restore test:
   --out <backup>/restore-test-$(date -u +%Y%m%dT%H%M%SZ).md
 ```
 
-`verify.py` compares index set, per-index counts, mappings (including `dense_vector`/kNN), top-10 ids by `_id`, and both API healths. On 2026-11-28 the first run found six count-only drifts from live writers; freezing writers, re-dumping those indices and reloading them on green produced a 32/32 PASS. A report is stored as `restore-test-20261128T200503Z.md` in the backup dir.
+`verify.py` compares index set, per-index counts, mappings (including `dense_vector`/kNN), top-10 ids by `_id`, both API healths, and the `.kibana` alias on each endpoint. On 2026-11-28 the first run found six count-only drifts from live writers; freezing writers, re-dumping those indices and reloading them on green produced a 32/32 PASS. A report is stored as `restore-test-20261128T200503Z.md` in the backup dir.
+
+On the first switch the counts passed but Dashboards was empty. Two causes: green had created `.kibana` as a **concrete** index with two config docs (saved objects live in `.kibana_1`, aliased on blue), and its saved dashboards had `timeRestore: false`, so the default "Last 15 minutes" hid a library whose data views have no time field. The data view `karaoke-artists` also relies on an alias to `karaoke-artists-20261026-185804`, which the logical dump/load does not copy. `scripts/kind_bg/repair_dashboards.py` (called by `switch.sh` after the OpenSearch load) now copies missing aliases from the source, restores `.kibana -> .kibana_1`, and sets every saved dashboard to `now-10y` / `now`. All 3 index patterns, 4 dashboards, 30 visualizations and 5 searches then show data. Fixing it manually is safe: the concrete `.kibana` only holds dismissible config.
 
 Blockers seen on the first build and fixed: green's `amqp-celery-eventsource` pod needed `rabbitmq-secret` copied from blue's `argo-events` namespace; plain `kubectl apply -k deploy/argocd/base` fails on a CRD annotation >256 KB, so use server-side apply.
 
