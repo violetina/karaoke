@@ -296,3 +296,50 @@ def test_bidirectional_sync_ytmusic_playlist(tmp_path):
     assert res.remote_imported == 1
     assert res.remote_synced_lyrics == 1
     assert res.local_candidates == 2  # Local + Remote imported
+
+
+# --- Large playlist edits are chunked (YT 400s on one big request) ----------
+
+def _client_with_fake_api():
+    """A YTMusicClient wired to a fake ytmusicapi, bypassing auth/network."""
+    client = object.__new__(YTMusicClient)
+    client.api = MagicMock()
+    client.api.add_playlist_items.return_value = {"status": "STATUS_SUCCEEDED"}
+    client.api.remove_playlist_items.return_value = {"status": "STATUS_SUCCEEDED"}
+    client.is_authenticated = True
+    return client
+
+
+def test_add_playlist_items_chunks_large_batches():
+    from karaoke import ytmusic_client as yc
+
+    client = _client_with_fake_api()
+    vids = [f"vid{i:08d}" for i in range(95)]  # > one _EDIT_CHUNK
+    client.add_playlist_items("PL", vids)
+
+    calls = client.api.add_playlist_items.call_args_list
+    assert len(calls) == 3  # 40 + 40 + 15
+    # Every id goes out exactly once, in order, nothing dropped or duplicated.
+    sent = [v for call in calls for v in call.kwargs["videoIds"]]
+    assert sent == vids
+    assert all(len(call.kwargs["videoIds"]) <= yc._EDIT_CHUNK for call in calls)
+
+
+def test_add_playlist_items_single_request_when_small():
+    client = _client_with_fake_api()
+    client.add_playlist_items("PL", ["vid00000001", "vid00000002"])
+    client.api.add_playlist_items.assert_called_once()
+
+
+def test_remove_playlist_items_chunks_large_batches():
+    from karaoke import ytmusic_client as yc
+
+    client = _client_with_fake_api()
+    videos = [{"videoId": f"vid{i:08d}", "setVideoId": f"set{i}"} for i in range(90)]
+    client.remove_playlist_items("PL", videos)
+
+    calls = client.api.remove_playlist_items.call_args_list
+    assert len(calls) == 3  # 40 + 40 + 10
+    sent = [v for call in calls for v in call.kwargs["videos"]]
+    assert sent == videos
+    assert all(len(call.kwargs["videos"]) <= yc._EDIT_CHUNK for call in calls)

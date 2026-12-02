@@ -26,6 +26,11 @@ _DEFAULT_AUTH_PATHS = (
 # is older than this threshold so callers never need to do it manually.
 _AUTH_MAX_AGE_DAYS: int = 5
 
+# YouTube Music rejects a single playlist-edit request carrying too many items
+# with HTTP 400 (observed on fully rotated ~99-track discovery playlists). Add
+# and remove in chunks of this size; 40 is comfortably below the limit.
+_EDIT_CHUNK: int = 40
+
 
 class YTMusicError(Exception):
     """Base error for YouTube Music operations."""
@@ -307,34 +312,50 @@ class YTMusicClient:
         video_ids: list[str],
         duplicates: bool = False,
     ) -> dict[str, Any] | str:
-        """Add one or more videoIds to an existing playlist."""
+        """Add one or more videoIds to an existing playlist.
+
+        YouTube Music rejects a single large edit request with HTTP 400 (seen
+        around ~90+ ids, e.g. a fully rotated 99-track discovery playlist), so
+        the ids are added in chunks of ``_EDIT_CHUNK`` and the per-chunk
+        results aggregated.
+        """
         self.require_auth()
         if not video_ids:
             return {"status": "ok", "added": 0}
-        try:
-            return self.api.add_playlist_items(
-                playlistId=playlist_id,
-                videoIds=video_ids,
-                duplicates=duplicates,
-            )
-        except Exception as exc:
-            log.error("Failed to add items to playlist %s: %s", playlist_id, exc)
-            raise YTMusicError(f"Failed to add items to playlist: {exc}") from exc
+        results: list[Any] = []
+        for i in range(0, len(video_ids), _EDIT_CHUNK):
+            chunk = video_ids[i:i + _EDIT_CHUNK]
+            try:
+                results.append(self.api.add_playlist_items(
+                    playlistId=playlist_id,
+                    videoIds=chunk,
+                    duplicates=duplicates,
+                ))
+            except Exception as exc:
+                log.error("Failed to add items to playlist %s (chunk %d-%d): %s",
+                          playlist_id, i, i + len(chunk), exc)
+                raise YTMusicError(f"Failed to add items to playlist: {exc}") from exc
+        return results[0] if len(results) == 1 else {"status": "ok", "chunks": results}
 
     def remove_playlist_items(
         self,
         playlist_id: str,
         videos: list[dict[str, Any]],
     ) -> dict[str, Any] | str:
-        """Remove tracks from a playlist."""
+        """Remove tracks from a playlist, chunking large edits (see add_playlist_items)."""
         self.require_auth()
         if not videos:
             return {"status": "ok", "removed": 0}
-        try:
-            return self.api.remove_playlist_items(playlistId=playlist_id, videos=videos)
-        except Exception as exc:
-            log.error("Failed to remove items from playlist %s: %s", playlist_id, exc)
-            raise YTMusicError(f"Failed to remove items from playlist: {exc}") from exc
+        results: list[Any] = []
+        for i in range(0, len(videos), _EDIT_CHUNK):
+            chunk = videos[i:i + _EDIT_CHUNK]
+            try:
+                results.append(self.api.remove_playlist_items(playlistId=playlist_id, videos=chunk))
+            except Exception as exc:
+                log.error("Failed to remove items from playlist %s (chunk %d-%d): %s",
+                          playlist_id, i, i + len(chunk), exc)
+                raise YTMusicError(f"Failed to remove items from playlist: {exc}") from exc
+        return results[0] if len(results) == 1 else {"status": "ok", "chunks": results}
 
     def sync_playlist(
         self,
