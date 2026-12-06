@@ -2080,6 +2080,13 @@ def render_mood_html() -> str:
     let smoothRingMod = 0.0;
     let smoothRayDensity = 0.0;
 
+    // Chord transition and flash tracking
+    let lastChordIdentifier = '';
+    let lastChordIntervals = [0, 4, 7];
+    let prevChordIntervals = [0, 4, 7];
+    let chordFlashIntensity = 0.0;
+    let chordTransitionProgress = 1.0;
+
     function lerpAngleHue(curr, target, t) {
       let diff = ((target - curr + 0.5) % 1.0 + 1.0) % 1.0 - 0.5;
       return ((curr + diff * t) % 1.0 + 1.0) % 1.0;
@@ -2314,41 +2321,42 @@ def render_mood_html() -> str:
         }
 
         const r = Math.max(4, baseR * osc * (1.0 + beatPulse * 0.04));
-        const bw = Math.max(2.5, (9.0 + (i % 4) * 3.0) * scaleFactor);
-        const weight = ((RING_CNT + 1 - i) / RING_CNT) * Math.max(0.68, 0.52 + 0.40 * surge);
-        const flareW = 0.50 * Math.max(0.60, 0.50 + 0.50 * surge) * (0.5 + 0.5 * Math.cos(i * 2.3 + phaseR * 2.6));
+        const bw = Math.max(3.0, (10.0 + (i % 3) * 3.5) * scaleFactor);
+        // Balanced opacity across all rings so outer rings remain crisp and well-defined
+        const ringAlpha = Math.max(0.48, 0.42 + 0.52 * ((RING_CNT - i) / RING_CNT));
+        const flareW = 0.50 * Math.max(0.55, 0.45 + 0.55 * surge) * (0.5 + 0.5 * Math.cos(i * 2.3 + phaseR * 2.6));
 
         // Wide warm beat-flare halo
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.strokeStyle = rgbaStr(colFlare, Math.min(0.55, flareW * (0.35 + 0.25 * energy)));
-        ctx.lineWidth = bw * 4.2;
+        ctx.lineWidth = bw * 3.6;
         ctx.stroke();
 
         // Main key/song-coloured ring band with sharp luminous contrast
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbaStr(colRing, Math.min(0.92, weight * (0.62 + 0.38 * energy)));
-        ctx.lineWidth = bw * 2.0;
+        ctx.strokeStyle = rgbaStr(colRing, ringAlpha);
+        ctx.lineWidth = bw * 1.8;
         ctx.stroke();
 
         // Crisp inner pulse highlight with sharp pop
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbaStr(colPulse, Math.min(0.85, weight * flareW * 0.85));
-        ctx.lineWidth = Math.max(1.8, bw * 0.85);
+        ctx.strokeStyle = rgbaStr(colPulse, Math.min(0.85, ringAlpha * 0.9));
+        ctx.lineWidth = Math.max(1.8, bw * 0.75);
         ctx.stroke();
       }
 
-      // 5) Central glowing orb & white-hot core disc
-      const coreR = (142.0 * scaleFactor) * (0.52 + 0.48 * surge);
-      const glowR = coreR * 3.3;
-      const colGlow = hsvToRgb((smoothHue + 0.10) % 1.0, 0.65, 0.95);
+      // 5) Central glowing orb & white-hot core disc (balanced so it doesn't blind the center)
+      const coreR = (90.0 * scaleFactor) * (0.55 + 0.45 * surge);
+      const glowR = coreR * 2.8;
+      const colGlow = hsvToRgb((smoothHue + 0.10) % 1.0, 0.55, 0.85);
       const colCoreHot = [255, 245, 230];
 
       const glowGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, glowR);
-      glowGrad.addColorStop(0.0, rgbaStr(colGlow, 0.45 + 0.20 * energy));
-      glowGrad.addColorStop(0.45, rgbaStr(colGlow, 0.18 + 0.12 * energy));
+      glowGrad.addColorStop(0.0, rgbaStr(colGlow, 0.35 + 0.15 * energy));
+      glowGrad.addColorStop(0.50, rgbaStr(colGlow, 0.12 + 0.08 * energy));
       glowGrad.addColorStop(1.0, rgbaStr(colGlow, 0.0));
       ctx.fillStyle = glowGrad;
       ctx.beginPath();
@@ -2356,87 +2364,265 @@ def render_mood_html() -> str:
       ctx.fill();
 
       const coreGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreR);
-      coreGrad.addColorStop(0.0, rgbaStr([255, 248, 232], 0.92));
-      coreGrad.addColorStop(0.42, rgbaStr(colCoreHot, 0.65 + 0.20 * energy));
+      coreGrad.addColorStop(0.0, rgbaStr([255, 248, 232], 0.75));
+      coreGrad.addColorStop(0.42, rgbaStr(colCoreHot, 0.45 + 0.15 * energy));
       coreGrad.addColorStop(1.0, rgbaStr(colCoreHot, 0.0));
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
       ctx.fill();
 
-      // 6) Acoustic chord waveform synthesis across the frame
+      // 6) Acoustic chord waveform synthesis with beat correlation and center chord flash
       if (chordNameStr || chordRomanStr || st.status === 'Playing') {
-        const intervals = parseChordIntervals(chordNameStr, chordRomanStr, keyStr);
-        // Frequency ratios of each pitch in the chord (equal temperament: 2^(semitones/12))
-        const voiceRatios = intervals.map(semitones => Math.pow(2.0, semitones / 12.0));
-        const numVoices = voiceRatios.length;
+        const currentChordKey = (chordNameStr || chordRomanStr || '').trim();
+        const currentIntervals = parseChordIntervals(chordNameStr, chordRomanStr, keyStr);
 
-        // Dynamic volume & intensity level: reacts to sound power, energy, beat pulse, and room mic!
+        // Detect chord change:
+        if (currentChordKey && lastChordIdentifier && currentChordKey !== lastChordIdentifier) {
+          chordFlashIntensity = 1.0; // Flash!
+          chordTransitionProgress = 0.0;
+          prevChordIntervals = lastChordIntervals;
+        }
+        if (currentChordKey) {
+          lastChordIdentifier = currentChordKey;
+          lastChordIntervals = currentIntervals;
+        }
+        // Smooth flash decay (~320ms at 60 FPS)
+        chordFlashIntensity = Math.max(0.0, chordFlashIntensity * 0.90);
+        chordTransitionProgress = Math.min(1.0, chordTransitionProgress + 0.06);
+
+        // Voice ratios of the active chord notes (and previous chord during transition)
+        const activeRatios = currentIntervals.map(s => Math.pow(2.0, s / 12.0));
+        const prevRatios = prevChordIntervals.map(s => Math.pow(2.0, s / 12.0));
+        const numVoices = activeRatios.length;
+
+        // Dynamic volume & intensity level
         const volumeLevel = Math.max(0.12, Math.min(1.0,
           (soundPower * 0.65) + (energy * 0.40) + (beatPulse * 0.32) + (micActive ? roomVibeLevel * 0.35 : 0)
         ));
-        // Acoustic amplitude swells with intensity: quiet is delicate; intense is bold and tall!
-        const amp = H * (0.018 + 0.082 * volumeLevel);
+        const amp = H * (0.018 + 0.082 * volumeLevel) * (1.0 + chordFlashIntensity * 0.35);
 
-        const waveHue = ((smoothFreq / 440.0) + chordHueOffset(chordRomanStr) + 1.0) % 1.0;
-        const waveRgb = hsvToRgb(waveHue, 0.90, 0.98);
-        const baseCycles = 2.4 + (Math.min(bpm, 180.0) / 120.0) * 0.9;
-        const playheadX = W * (0.5 + 0.38 * Math.sin(posS * 0.45));
+        // Ensure the waveform color has high perceptual luminance (avoiding dark navy blue dead zone):
+        let rawWaveHue = ((smoothFreq / 440.0) + chordHueOffset(chordRomanStr) + 1.0) % 1.0;
+        if (rawWaveHue >= 0.58 && rawWaveHue <= 0.72) {
+          rawWaveHue = 0.52; // Shift to electric cyan for high legibility
+        }
+        const waveHue = rawWaveHue;
+        const baseWaveRgb = hsvToRgb(waveHue, 0.78, 1.0);
+        const waveCoreRgb = hsvToRgb(waveHue, 0.35, 1.0);
+
+        // On chord flash, shift toward white-hot brilliance!
+        const waveRgb = [
+          Math.round(baseWaveRgb[0] * (1.0 - chordFlashIntensity * 0.75) + 255 * (chordFlashIntensity * 0.75)),
+          Math.round(baseWaveRgb[1] * (1.0 - chordFlashIntensity * 0.75) + 255 * (chordFlashIntensity * 0.75)),
+          Math.round(baseWaveRgb[2] * (1.0 - chordFlashIntensity * 0.75) + 255 * (chordFlashIntensity * 0.75))
+        ];
+
+        // X axis is explicitly correlated to musical beats:
+        // Center cx (W/2) is the active playhead (NOW).
+        // 8 musical beats span the screen width (4 bars in 4/4 or 2 bars per side).
+        const beatsVisible = 8.0;
+        const beatPeriod = 60.0 / Math.max(bpm, 1.0);
+        const currentSongBeat = posS / beatPeriod;
 
         ctx.save();
 
-        // 6a) Faint acoustic voice harmonics (the individual notes of the chord floating in resonance)
+        // 6a) Subtle rhythmic beat grid ticks along the ribbon (visual beat correlation)
+        const beatStepPx = W / beatsVisible;
+        const firstBeatNum = Math.floor(currentSongBeat - beatsVisible * 0.5);
+        const lastBeatNum = Math.ceil(currentSongBeat + beatsVisible * 0.5);
+        for (let b = firstBeatNum; b <= lastBeatNum; b++) {
+          const bx = cx + (b - currentSongBeat) * beatStepPx;
+          if (bx >= 0 && bx <= W) {
+            const isDownbeat = (b % 4 === 0);
+            const tickH = (isDownbeat ? 14 : 7) * scaleFactor;
+            ctx.beginPath();
+            ctx.moveTo(bx, cy - tickH);
+            ctx.lineTo(bx, cy + tickH);
+            ctx.strokeStyle = rgbaStr([255, 255, 255], (isDownbeat ? 0.22 : 0.08) + beatPulse * 0.12);
+            ctx.lineWidth = Math.max(1.0, (isDownbeat ? 1.5 : 1.0) * scaleFactor);
+            ctx.stroke();
+          }
+        }
+
+        // 6b) Secondary voice traces with high contrast and clarity
         for (let v = 0; v < numVoices; v++) {
-          const ratio = voiceRatios[v];
-          const voiceHue = (waveHue + (v / numVoices) * 0.18) % 1.0;
-          const voiceCol = hsvToRgb(voiceHue, 0.75, 0.90);
+          const ratio = activeRatios[v];
+          const voiceHue = (waveHue + (v / numVoices) * 0.22) % 1.0;
+          const voiceCol = hsvToRgb(voiceHue, 0.65, 0.98);
           ctx.beginPath();
-          const stepX = Math.max(4, Math.floor(W / 180));
+          const stepX = Math.max(3, Math.floor(W / 240));
           for (let x = 0; x <= W; x += stepX) {
-            const ph = (x / W) * baseCycles * ratio * Math.PI * 2.0 - posS * (ratio * 2.5);
+            const beatAtX = currentSongBeat + ((x - cx) / W) * beatsVisible;
+            const ph = beatAtX * ratio * Math.PI * 2.0;
             const voiceOsc = Math.sin(ph);
-            const dPlay = (x - playheadX) / (W * 0.45);
+            const dPlay = (x - cx) / (W * 0.45);
             const env = 0.40 + 0.60 * Math.exp(-(dPlay * dPlay));
-            const y = cy + (amp * 0.48) * voiceOsc * env;
+            const y = cy + (amp * 0.50) * voiceOsc * env;
             if (x === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
-          ctx.strokeStyle = rgbaStr(voiceCol, 0.14 + 0.08 * volumeLevel);
-          ctx.lineWidth = Math.max(1.0, 1.4 * scaleFactor);
+          ctx.strokeStyle = rgbaStr(voiceCol, 0.42 + 0.20 * volumeLevel);
+          ctx.lineWidth = Math.max(1.5, 2.0 * scaleFactor);
           ctx.stroke();
         }
 
-        // 6b) Full composite acoustic chord interference waveform
+        // 6c) Composite acoustic chord interference waveform
         ctx.beginPath();
         const stepX = Math.max(2, Math.floor(W / 320));
         for (let x = 0; x <= W; x += stepX) {
-          let compositeOsc = 0.0;
-          for (let v = 0; v < numVoices; v++) {
-            const ratio = voiceRatios[v];
-            const ph = (x / W) * baseCycles * ratio * Math.PI * 2.0 - posS * (ratio * 2.5);
-            // Fundamental sinusoid + 2nd & 3rd natural instrument harmonics
-            const osc = Math.sin(ph) + 0.28 * Math.sin(ph * 2.0) + 0.10 * Math.sin(ph * 3.0);
-            compositeOsc += osc;
-          }
-          compositeOsc = compositeOsc / Math.sqrt(numVoices);
+          const beatAtX = currentSongBeat + ((x - cx) / W) * beatsVisible;
 
-          // Harmonic envelope shaped around active playhead position
-          const dPlay = (x - playheadX) / (W * 0.40);
+          // Acoustic synthesis of current chord
+          let currOsc = 0.0;
+          for (let v = 0; v < numVoices; v++) {
+            const ratio = activeRatios[v];
+            const ph = beatAtX * ratio * Math.PI * 2.0;
+            currOsc += Math.sin(ph) + 0.28 * Math.sin(ph * 2.0) + 0.10 * Math.sin(ph * 3.0);
+          }
+          currOsc = currOsc / Math.sqrt(numVoices);
+
+          let finalOsc = currOsc;
+          if (chordTransitionProgress < 1.0) {
+            let prevOsc = 0.0;
+            const pVoices = prevRatios.length;
+            for (let v = 0; v < pVoices; v++) {
+              const ratio = prevRatios[v];
+              const ph = beatAtX * ratio * Math.PI * 2.0;
+              prevOsc += Math.sin(ph) + 0.28 * Math.sin(ph * 2.0) + 0.10 * Math.sin(ph * 3.0);
+            }
+            prevOsc = prevOsc / Math.sqrt(pVoices);
+            const distFromCenter = Math.abs(x - cx) / (W * 0.5);
+            const blendFactor = Math.min(1.0, Math.max(0.0, (chordTransitionProgress * 1.5) - distFromCenter * 0.5));
+            finalOsc = prevOsc * (1.0 - blendFactor) + currOsc * blendFactor;
+          }
+
+          // Envelope centered at the middle playhead cx
+          const dPlay = (x - cx) / (W * 0.42);
           const env = 0.42 + 0.58 * Math.exp(-(dPlay * dPlay));
-          const y = cy + amp * compositeOsc * env;
+          const y = cy + amp * finalOsc * env;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
 
-        // Outer acoustic neon glow
-        ctx.strokeStyle = rgbaStr(waveRgb, 0.32 + 0.20 * volumeLevel);
-        ctx.lineWidth = Math.max(6, 12 * scaleFactor);
+        // Dark back-halo for 100% legibility over any background
+        ctx.strokeStyle = 'rgba(4, 5, 10, 0.75)';
+        ctx.lineWidth = Math.max(7, 14 * scaleFactor);
         ctx.stroke();
 
-        // Inner bright acoustic core line
-        ctx.strokeStyle = rgbaStr(waveRgb, 0.92);
-        ctx.lineWidth = Math.max(1.8, 3.2 * scaleFactor);
+        // Outer neon glow ribbon (high luminance)
+        ctx.strokeStyle = rgbaStr(waveRgb, Math.min(0.95, 0.50 + 0.25 * volumeLevel + chordFlashIntensity * 0.40));
+        ctx.lineWidth = Math.max(5, (10 + chordFlashIntensity * 14) * scaleFactor);
         ctx.stroke();
+
+        // Inner bright core ribbon (white-hot center)
+        ctx.strokeStyle = rgbaStr(waveCoreRgb, 1.0);
+        ctx.lineWidth = Math.max(2.2, (3.5 + chordFlashIntensity * 2.0) * scaleFactor);
+        ctx.stroke();
+
+        // 6d) 3D Triad Harmonic Crystal & Playhead Gate in the Center
+        // In 3D pitch space, the notes of the triad form a glowing 3D geometric crystal
+        const rotY = posS * 0.95 + currentSongBeat * 0.40;
+        const rotX = 0.45 + 0.18 * Math.sin(posS * 0.55);
+        const triadR3D = (46.0 * scaleFactor) * (1.0 + 0.35 * beatPulse + 0.65 * chordFlashIntensity);
+        const D = 320.0 * scaleFactor;
+
+        // Calculate 3D rotated & projected vertices for each note of the chord
+        const projectedNodes = [];
+        for (let i = 0; i < numVoices; i++) {
+          const s = currentIntervals[i];
+          const ang = (s / 12.0) * Math.PI * 2.0;
+          // Coordinates in 3D pitch space: X, Y on chromatic circle, Z = pitch elevation
+          const x0 = Math.cos(ang) * triadR3D;
+          const y0 = Math.sin(ang) * triadR3D;
+          const z0 = (s - 6) * (6.0 * scaleFactor);
+
+          // Rotate around X axis
+          const y1 = y0 * Math.cos(rotX) - z0 * Math.sin(rotX);
+          const z1 = y0 * Math.sin(rotX) + z0 * Math.cos(rotX);
+
+          // Rotate around Y axis
+          const x2 = x0 * Math.cos(rotY) + z1 * Math.sin(rotY);
+          const z2 = -x0 * Math.sin(rotY) + z1 * Math.cos(rotY);
+
+          // Perspective projection
+          const pZ = z2 + D;
+          const scale = D / Math.max(10.0, pZ);
+          projectedNodes.push({
+            px: cx + x2 * scale,
+            py: cy + y1 * scale,
+            scale: scale,
+            z: z2,
+            semitone: s,
+            voiceIdx: i
+          });
+        }
+
+        // 1. Draw glowing translucent 3D Triad Face(s)
+        if (projectedNodes.length >= 3) {
+          ctx.beginPath();
+          ctx.moveTo(projectedNodes[0].px, projectedNodes[0].py);
+          for (let i = 1; i < projectedNodes.length; i++) {
+            ctx.lineTo(projectedNodes[i].px, projectedNodes[i].py);
+          }
+          ctx.closePath();
+          const faceAlpha = Math.min(0.65, 0.16 + 0.14 * volumeLevel + chordFlashIntensity * 0.45);
+          ctx.fillStyle = rgbaStr(waveRgb, faceAlpha);
+          ctx.fill();
+        }
+
+        // 2. Draw neon 3D edges between all notes in the chord
+        for (let i = 0; i < projectedNodes.length; i++) {
+          for (let j = i + 1; j < projectedNodes.length; j++) {
+            const n1 = projectedNodes[i];
+            const n2 = projectedNodes[j];
+            ctx.beginPath();
+            ctx.moveTo(n1.px, n1.py);
+            ctx.lineTo(n2.px, n2.py);
+            ctx.strokeStyle = rgbaStr(waveRgb, 0.55 + chordFlashIntensity * 0.45);
+            ctx.lineWidth = Math.max(1.5, (2.2 + chordFlashIntensity * 2.0) * scaleFactor);
+            ctx.stroke();
+          }
+        }
+
+        // 3. Draw 3D vertex nodes (spheres for each note in the chord)
+        for (let i = 0; i < projectedNodes.length; i++) {
+          const n = projectedNodes[i];
+          const nodeHue = (waveHue + (n.voiceIdx / numVoices) * 0.20) % 1.0;
+          const nodeCol = hsvToRgb(nodeHue, 0.85, 0.98);
+          const nodeR = Math.max(3.0, (5.5 + chordFlashIntensity * 3.5 + beatPulse * 2.0) * scaleFactor * n.scale);
+
+          // Outer halo
+          ctx.beginPath();
+          ctx.arc(n.px, n.py, nodeR * 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = rgbaStr(nodeCol, 0.25 + chordFlashIntensity * 0.5);
+          ctx.fill();
+
+          // Core node
+          ctx.beginPath();
+          ctx.arc(n.px, n.py, nodeR, 0, Math.PI * 2);
+          ctx.fillStyle = rgbaStr([255, 255, 255], 0.95);
+          ctx.fill();
+        }
+
+        // 4. Center vertical chord change gate filament
+        const gateH = amp * (1.3 + chordFlashIntensity * 0.8);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - gateH);
+        ctx.lineTo(cx, cy + gateH);
+        ctx.strokeStyle = rgbaStr([255, 255, 255], 0.22 + chordFlashIntensity * 0.70);
+        ctx.lineWidth = Math.max(1.2, (1.8 + chordFlashIntensity * 2.5) * scaleFactor);
+        ctx.stroke();
+
+        // 5. Expanding 3D shockwave pulse ring upon chord change
+        if (chordFlashIntensity > 0.05) {
+          const shockR = (28.0 + (1.0 - chordFlashIntensity) * 140.0) * scaleFactor;
+          ctx.beginPath();
+          ctx.arc(cx, cy, shockR, 0, Math.PI * 2);
+          ctx.strokeStyle = rgbaStr([255, 255, 255], chordFlashIntensity * 0.85);
+          ctx.lineWidth = Math.max(1.5, 3.5 * chordFlashIntensity * scaleFactor);
+          ctx.stroke();
+        }
 
         ctx.restore();
       }
