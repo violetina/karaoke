@@ -2061,19 +2061,51 @@ def render_mood_html() -> str:
       return s;
     }
 
+    function stringHashHue(str) {
+      if (!str) return 0.68;
+      let hash = 0;
+      for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+      }
+      return ((Math.abs(hash) % 360) / 360.0);
+    }
+
     function renderGenerativeRingsFrame(ctx, W, H, posS, beatProgress, beatPulse, soundPower) {
       const st = currentState || {};
       const isEmbedded = H === W || window.location.pathname.includes('embedded');
       const rawEnergy = (st.energy !== null && st.energy !== undefined) ? Number(st.energy) : 0.55;
       const bpm = Number(st.bpm) || 120.0;
-      const keyStr = st.key || 'G# minor';
+      const keyStr = st.key || '';
       const minor = isMinorKey(keyStr);
       const moodStr = st.mood_feeling || st.mood || currentMood || 'neutral';
       const chordNameStr = st.chord || '';
       const chordRomanStr = st.chord_roman || '';
       const shape = progressionShape(chordNameStr);
 
-      const targetHue = (keyHueFromStr(keyStr) + moodHueShift(moodStr) + chordHueOffset(chordRomanStr) + 1.0) % 1.0;
+      // 1. Signature base hue per song: artist + title ensures every single song has a distinct base color!
+      const trackIdentifier = (st.artist || '') + ' - ' + (st.title || '');
+      const songBaseHue = trackIdentifier.trim() !== '-' ? stringHashHue(trackIdentifier) : 0.68;
+      const pc = parsePitchClass(keyStr);
+      const rawBaseHue = (pc !== null && keyStr !== 'G# minor') ? keyHueFromStr(keyStr) : songBaseHue;
+
+      // 2. Active lyric line color: dynamically shift hue as lyric lines change
+      let lyricHue = rawBaseHue;
+      let hasLyricColor = false;
+      const actWord = activeHighlightedWord(st, posS);
+      if (actWord) {
+        lyricHue = (rawBaseHue + stringHashHue(actWord) * 0.40 + 0.15) % 1.0;
+        hasLyricColor = true;
+      } else if (Array.isArray(st.lines) && typeof st.active_line_index === 'number' && st.active_line_index >= 0 && st.active_line_index < st.lines.length) {
+        const curLine = st.lines[st.active_line_index];
+        if (curLine && curLine.text) {
+          lyricHue = (rawBaseHue + stringHashHue(curLine.text) * 0.35 + 0.10) % 1.0;
+          hasLyricColor = true;
+        }
+      }
+
+      const baseTrackHue = hasLyricColor ? lyricHue : rawBaseHue;
+      const targetHue = (baseTrackHue + moodHueShift(moodStr) + chordHueOffset(chordRomanStr) + 1.0) % 1.0;
       const targetFreq = chordFrequency(chordNameStr || chordRomanStr || keyStr);
 
       // Smooth 60 FPS state interpolation (~250ms time constant)
@@ -2096,25 +2128,25 @@ def render_mood_html() -> str:
       const minDim = Math.min(W, H);
       const maxR = Math.max(W, H) * 0.72;
 
-      // 1) Key-tinted radial background field
-      const colCore = hsvToRgb(smoothHue, Math.min(0.90, fieldSat * 1.15), Math.min(0.42, fieldVal * 1.25));
-      const colMid = hsvToRgb(smoothHue + 0.03, fieldSat, fieldVal * 0.78);
-      const colDeep = hsvToRgb(smoothHue - 0.04, fieldSat * 0.85, Math.max(0.06, fieldVal * 0.36));
+      // 1) Dynamic deep cosmic dark field (derived from song hue, not hardcoded purple)
+      const colCore = hsvToRgb(smoothHue, Math.min(0.70, fieldSat * 0.9), Math.min(0.25, 0.08 + fieldVal * 0.25));
+      const colMid = hsvToRgb(smoothHue + 0.04, Math.min(0.60, fieldSat * 0.8), Math.min(0.15, 0.04 + fieldVal * 0.18));
+      const colDeep = hsvToRgb(smoothHue - 0.04, 0.45, 0.04);
 
       const bgCore = [
-        Math.round(28 * 0.55 + colCore[0] * 0.45),
-        Math.round(22 * 0.55 + colCore[1] * 0.45),
-        Math.round(62 * 0.55 + colCore[2] * 0.45)
+        Math.round(12 * 0.40 + colCore[0] * 0.60),
+        Math.round(12 * 0.40 + colCore[1] * 0.60),
+        Math.round(18 * 0.40 + colCore[2] * 0.60)
       ];
       const bgMid = [
-        Math.round(16 * 0.55 + colMid[0] * 0.45),
-        Math.round(18 * 0.55 + colMid[1] * 0.45),
-        Math.round(38 * 0.55 + colMid[2] * 0.45)
+        Math.round(6 * 0.40 + colMid[0] * 0.60),
+        Math.round(6 * 0.40 + colMid[1] * 0.60),
+        Math.round(10 * 0.40 + colMid[2] * 0.60)
       ];
       const bgDeep = [
-        Math.round(7 * 0.65 + colDeep[0] * 0.35),
-        Math.round(9 * 0.65 + colDeep[1] * 0.35),
-        Math.round(16 * 0.65 + colDeep[2] * 0.35)
+        Math.round(colDeep[0]),
+        Math.round(colDeep[1]),
+        Math.round(colDeep[2])
       ];
 
       const bgGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR);
@@ -2153,9 +2185,9 @@ def render_mood_html() -> str:
       const surge = Math.min(1.0, 0.52 + 0.48 * Math.max(energy * 0.75, beatPulse * 0.85 + (micActive ? micPeakImpulse * 0.5 : 0)));
 
       // 2) Radiating starburst rays
-      const colRay = hsvToRgb(smoothHue + 0.04, Math.min(0.85, fieldSat * 0.95), Math.min(0.78, 0.38 + 0.34 * energy));
+      const colRay = hsvToRgb(smoothHue + 0.04, Math.max(0.65, fieldSat * 0.95), Math.max(0.65, 0.45 + 0.45 * energy));
       const rayLenBase = minDim * (0.44 + 0.10 * surge + smoothRayDensity * 0.25);
-      const rayAlphaBase = 0.045 + 0.045 * energy + smoothRayDensity * 0.08;
+      const rayAlphaBase = 0.06 + 0.05 * energy + smoothRayDensity * 0.08;
       ctx.save();
       ctx.lineCap = 'round';
       for (let i = 0; i < RAY_ANGLES.length; i++) {
@@ -2177,12 +2209,13 @@ def render_mood_html() -> str:
       }
       ctx.restore();
 
-      // 3) Off-center orbiting crimson/terracotta tension flare
+      // 3) Off-center orbiting dynamic accent tension flare
       const scaleFactor = minDim / 1080.0;
       const flareOrbitX = cx + (115.0 * scaleFactor) * Math.cos(phaseR * 0.85);
       const flareOrbitY = cy + (95.0 * scaleFactor) * Math.sin(phaseR * 0.95);
       const flareSpotR = (235.0 * scaleFactor) * (0.9 + 0.2 * surge);
-      const colFlare = [255, 92, 84];
+      const flareHue = (smoothHue + 0.50) % 1.0; // Complementary high-contrast pop!
+      const colFlare = hsvToRgb(flareHue, 0.88, Math.max(0.85, 0.70 + 0.30 * energy));
       const flareSpotGrad = ctx.createRadialGradient(flareOrbitX, flareOrbitY, 2, flareOrbitX, flareOrbitY, flareSpotR);
       flareSpotGrad.addColorStop(0.0, rgbaStr(colFlare, 0.36 + 0.22 * energy));
       flareSpotGrad.addColorStop(0.45, rgbaStr(colFlare, 0.16 + 0.12 * energy));
@@ -2192,9 +2225,17 @@ def render_mood_html() -> str:
       ctx.arc(flareOrbitX, flareOrbitY, flareSpotR, 0, Math.PI * 2);
       ctx.fill();
 
-      // 4) 9 Concentric circular rings + beat-flare halos
-      const colRing = hsvToRgb(smoothHue + 0.07, Math.min(0.92, fieldSat * 1.15), Math.min(0.84, 0.48 + 0.34 * energy));
-      const colPulse = hsvToRgb(smoothHue - 0.08, Math.min(0.88, 0.55 + 0.30 * energy), Math.min(0.94, 0.62 + 0.28 * energy));
+      // 4) 9 Concentric circular rings with high contrast in low beats
+      const ringHue = (smoothHue + (hasLyricColor ? 0.04 : 0.07)) % 1.0;
+      // High saturation and luminous brightness guaranteed so low beat never looks washed out or muddy
+      const ringSat = Math.max(0.72, 0.58 + 0.40 * energy);
+      const ringVal = Math.max(0.88, 0.70 + 0.30 * energy);
+      const colRing = hsvToRgb(ringHue, ringSat, ringVal);
+
+      // High-contrast triad/complement pulse ring
+      const pulseHue = (ringHue + (hasLyricColor ? 0.36 : 0.30)) % 1.0;
+      const colPulse = hsvToRgb(pulseHue, Math.max(0.80, 0.65 + 0.35 * energy), 0.98);
+
       const RING_CNT = 9;
       const stepScale = (minDim * 0.050) * (1.0 + 0.25 * smoothRingMod);
 
@@ -2214,9 +2255,9 @@ def render_mood_html() -> str:
         }
 
         const r = Math.max(4, baseR * osc * (1.0 + beatPulse * 0.04));
-        const bw = (9.0 + (i % 4) * 3.0) * scaleFactor;
-        const weight = ((RING_CNT + 1 - i) / RING_CNT) * (0.55 + 0.35 * surge);
-        const flareW = 0.48 * (0.6 + 0.4 * surge) * (0.5 + 0.5 * Math.cos(i * 2.3 + phaseR * 2.6));
+        const bw = Math.max(2.5, (9.0 + (i % 4) * 3.0) * scaleFactor);
+        const weight = ((RING_CNT + 1 - i) / RING_CNT) * Math.max(0.68, 0.52 + 0.40 * surge);
+        const flareW = 0.50 * Math.max(0.60, 0.50 + 0.50 * surge) * (0.5 + 0.5 * Math.cos(i * 2.3 + phaseR * 2.6));
 
         // Wide warm beat-flare halo
         ctx.beginPath();
@@ -2225,30 +2266,30 @@ def render_mood_html() -> str:
         ctx.lineWidth = bw * 4.2;
         ctx.stroke();
 
-        // Main key-coloured ring band
+        // Main key/song-coloured ring band with sharp luminous contrast
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbaStr(colRing, Math.min(0.75, weight * (0.48 + 0.30 * energy)));
-        ctx.lineWidth = bw * 1.9;
+        ctx.strokeStyle = rgbaStr(colRing, Math.min(0.92, weight * (0.62 + 0.38 * energy)));
+        ctx.lineWidth = bw * 2.0;
         ctx.stroke();
 
-        // Crisp inner pulse highlight
+        // Crisp inner pulse highlight with sharp pop
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbaStr(colPulse, Math.min(0.65, weight * flareW * 0.75));
-        ctx.lineWidth = Math.max(1.5, bw * 0.75);
+        ctx.strokeStyle = rgbaStr(colPulse, Math.min(0.85, weight * flareW * 0.85));
+        ctx.lineWidth = Math.max(1.8, bw * 0.85);
         ctx.stroke();
       }
 
       // 5) Central glowing orb & white-hot core disc
       const coreR = (142.0 * scaleFactor) * (0.52 + 0.48 * surge);
       const glowR = coreR * 3.3;
-      const colGlow = [235, 170, 210];
-      const colCoreHot = [255, 238, 210];
+      const colGlow = hsvToRgb((smoothHue + 0.10) % 1.0, 0.65, 0.95);
+      const colCoreHot = [255, 245, 230];
 
       const glowGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, glowR);
-      glowGrad.addColorStop(0.0, rgbaStr(colGlow, 0.42 + 0.18 * energy));
-      glowGrad.addColorStop(0.45, rgbaStr(colGlow, 0.16 + 0.10 * energy));
+      glowGrad.addColorStop(0.0, rgbaStr(colGlow, 0.45 + 0.20 * energy));
+      glowGrad.addColorStop(0.45, rgbaStr(colGlow, 0.18 + 0.12 * energy));
       glowGrad.addColorStop(1.0, rgbaStr(colGlow, 0.0));
       ctx.fillStyle = glowGrad;
       ctx.beginPath();

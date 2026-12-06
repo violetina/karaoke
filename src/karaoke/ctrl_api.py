@@ -1148,21 +1148,41 @@ def update_captions_config(cfg: CaptionsConfigRequest):
 
 @app.get("/api/art")
 def get_art(url: str):
-    from fastapi.responses import FileResponse, RedirectResponse
+    from fastapi.responses import FileResponse, Response
     from urllib.parse import urlparse, unquote
-    import os
+    import os, hashlib, requests
+    from . import coverart
     
     if not url:
         return {"error": "no url"}
         
-    if url.startswith("file://"):
-        parsed = urlparse(url)
-        path = unquote(parsed.path)
+    if url.startswith("file://") or (os.path.isabs(url) and os.path.exists(url)):
+        path = unquote(urlparse(url).path) if url.startswith("file://") else url
         if os.path.exists(path):
             return FileResponse(path)
         return {"error": "not found"}
+
+    if url.startswith("http://") or url.startswith("https://"):
+        cache_dir = coverart.art_cache_dir()
+        h = hashlib.sha256(url.encode()).hexdigest()[:16]
+        cached_file = cache_dir / f"spotify_{h}.jpg"
+        if cached_file.is_file():
+            try:
+                data = cached_file.read_bytes()
+                return Response(data, headers={"Cache-Control": "public, max-age=86400"},
+                                media_type="image/jpeg" if data.startswith(b"\xff\xd8") else "image/png")
+            except OSError:
+                pass
+        try:
+            r = requests.get(url, timeout=3.5)
+            if r.status_code == 200 and r.content:
+                cached_file.write_bytes(r.content)
+                return Response(r.content, headers={"Cache-Control": "public, max-age=86400"},
+                                media_type="image/jpeg" if r.content.startswith(b"\xff\xd8") else "image/png")
+        except Exception:
+            pass
     
-    return RedirectResponse(url)
+    return {"error": "not found"}
 
 
 @app.get("/api/dance-library")
@@ -1219,7 +1239,7 @@ FEELING_FALLBACKS: dict[str, str] = {
 @app.get("/api/mood-art")
 def get_mood_art(mood: str = "neutral", energy: float = 0.5, bpm: float = 120.0):
     import io, random, os
-    from fastapi.responses import StreamingResponse, FileResponse
+    from fastapi.responses import StreamingResponse, FileResponse, Response
     from PIL import Image
     from karaoke import moodframe
     
@@ -1267,8 +1287,7 @@ def get_mood_art(mood: str = "neutral", energy: float = 0.5, bpm: float = 120.0)
         
     img_io = io.BytesIO()
     img.save(img_io, "PNG")
-    img_io.seek(0)
-    return StreamingResponse(img_io, media_type="image/png")
+    return Response(content=img_io.getvalue(), media_type="image/png")
 
 
 @app.get("/api/mood-feeling-image")
@@ -1483,7 +1502,7 @@ def get_mood_still(mood: str = "neutral", energy: Optional[float] = None,
     """
     from collections import OrderedDict
     from io import BytesIO
-    from fastapi.responses import StreamingResponse
+    from fastapi.responses import StreamingResponse, Response
     from karaoke import mood_still
 
     # Resolve the track's measured features. Query arguments override the
@@ -1519,17 +1538,15 @@ def get_mood_still(mood: str = "neutral", energy: Optional[float] = None,
     cached = _png_cache.get(cache_key)
     if cached is not None:
         _png_cache.move_to_end(cache_key)
-        bio = BytesIO(cached)
-        return StreamingResponse(bio, media_type="image/png")
+        return Response(content=cached, media_type="image/png")
     pixels = mood_still.render(analysis, mood or "neutral", int(seed), elapsed=q_elapsed)
     img_io = BytesIO()
     pixels.save(img_io, "PNG", optimize=False)
-    img_io.seek(0)
-    _png_cache[cache_key] = img_io.getvalue()
+    data = img_io.getvalue()
+    _png_cache[cache_key] = data
     while len(_png_cache) > 32:
         _png_cache.popitem(last=False)
-    bio = BytesIO(_png_cache[cache_key])
-    return StreamingResponse(bio, media_type="image/png")
+    return Response(content=data, media_type="image/png")
 
 @app.get("/api/mood-cover-image")
 def get_mood_cover_image(mood: str = "neutral", art_url: Optional[str] = None):
@@ -1562,7 +1579,23 @@ def get_mood_cover_image(mood: str = "neutral", art_url: Optional[str] = None):
             if resp is not None:
                 return resp
         elif art_url.startswith("http://") or art_url.startswith("https://"):
-            return RedirectResponse(art_url)
+            import hashlib, requests
+            from . import coverart
+            cache_dir = coverart.art_cache_dir()
+            h = hashlib.sha256(art_url.encode()).hexdigest()[:16]
+            local_cache = cache_dir / f"spotify_{h}.jpg"
+            if local_cache.is_file():
+                resp = _read_now(str(local_cache))
+                if resp is not None:
+                    return resp
+            try:
+                r = requests.get(art_url, timeout=3.5)
+                if r.status_code == 200 and r.content:
+                    local_cache.write_bytes(r.content)
+                    return Response(r.content, headers={"Cache-Control": "public, max-age=86400"},
+                                    media_type="image/jpeg" if r.content.startswith(b"\xff\xd8") else "image/png")
+            except Exception:
+                pass
 
     pool = moodframe.art_pool()
     if pool:
@@ -1579,6 +1612,26 @@ def get_mood_cover_image(mood: str = "neutral", art_url: Optional[str] = None):
     fallback = os.path.join(base_dir, "neutral", "1.png")
     if os.path.isfile(fallback):
         return FileResponse(fallback)
+
+    # Procedural generation fallback so there is ALWAYS a base image for the mood mosaic:
+    try:
+        from PIL import Image
+        import io
+        from karaoke import moodart
+        class DummyGen:
+            energy = 0.5
+            bpm = 120.0
+            brightness = 0.5
+            resolved_key = None
+            detected_key = None
+        pixels = moodart.generate(DummyGen(), mood or "neutral", 64, 64)
+        img = Image.new("RGB", (64, 64))
+        img.putdata([pixels[r][c] for r in range(64) for c in range(64)])
+        bio = io.BytesIO()
+        img.save(bio, "PNG")
+        return Response(content=bio.getvalue(), media_type="image/png")
+    except Exception:
+        pass
     return {"error": "no cover available"}
 
 
