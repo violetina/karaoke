@@ -1979,6 +1979,65 @@ def render_mood_html() -> str:
       return { mode: 'stable', rays: 0.0, ringMod: 0.0, wave: 'flat' };
     }
 
+    const CHORD_INTERVALS_MAP = {
+      'maj': [0, 4, 7],
+      'min': [0, 3, 7],
+      'm': [0, 3, 7],
+      'dim': [0, 3, 6],
+      'dim7': [0, 3, 6, 9],
+      '°': [0, 3, 6, 9],
+      'aug': [0, 4, 8],
+      '+': [0, 4, 8],
+      'sus4': [0, 5, 7],
+      'sus2': [0, 2, 7],
+      '7': [0, 4, 7, 10],
+      'maj7': [0, 4, 7, 11],
+      'min7': [0, 3, 7, 10],
+      'm7': [0, 3, 7, 10],
+      'm7b5': [0, 3, 6, 10],
+      'm6': [0, 3, 7, 9],
+      '6': [0, 4, 7, 9],
+      '6/9': [0, 4, 7, 9, 14],
+      '9': [0, 4, 7, 10, 14],
+      'maj9': [0, 4, 7, 11, 14],
+      'min9': [0, 3, 7, 10, 14],
+      'm9': [0, 3, 7, 10, 14],
+      '5': [0, 7]
+    };
+
+    function parseChordIntervals(chordName, chordRoman, keyStr) {
+      if (!chordName && !chordRoman) {
+        return isMinorKey(keyStr) ? [0, 3, 7] : [0, 4, 7];
+      }
+      const s = String(chordName || '').trim();
+      const m = s.match(new RegExp('^\\s*([A-Ga-g][#b♯♭]?)(.*)'));
+      if (m) {
+        const q = m[2].trim().toLowerCase();
+        if (q in CHORD_INTERVALS_MAP) return CHORD_INTERVALS_MAP[q];
+        if (q.startsWith('maj7')) return CHORD_INTERVALS_MAP['maj7'];
+        if (q.startsWith('m7b5')) return CHORD_INTERVALS_MAP['m7b5'];
+        if (q.startsWith('m7') || q.startsWith('min7')) return CHORD_INTERVALS_MAP['min7'];
+        if (q.startsWith('7')) return CHORD_INTERVALS_MAP['7'];
+        if (q.startsWith('m9') || q.startsWith('min9')) return CHORD_INTERVALS_MAP['min9'];
+        if (q.startsWith('9')) return CHORD_INTERVALS_MAP['9'];
+        if (q.startsWith('m6')) return CHORD_INTERVALS_MAP['m6'];
+        if (q.startsWith('6')) return CHORD_INTERVALS_MAP['6'];
+        if (q.startsWith('m') || q.startsWith('min')) return CHORD_INTERVALS_MAP['min'];
+        if (q.startsWith('dim') || q.startsWith('°')) return CHORD_INTERVALS_MAP['dim'];
+        if (q.startsWith('aug') || q.startsWith('+')) return CHORD_INTERVALS_MAP['aug'];
+        if (q.startsWith('sus4')) return CHORD_INTERVALS_MAP['sus4'];
+        if (q.startsWith('sus2')) return CHORD_INTERVALS_MAP['sus2'];
+      }
+      if (chordRoman) {
+        const r = String(chordRoman).trim();
+        const isLower = r === r.toLowerCase();
+        if (r.includes('°') || r.includes('dim')) return CHORD_INTERVALS_MAP['dim'];
+        if (r.includes('7')) return isLower ? CHORD_INTERVALS_MAP['min7'] : CHORD_INTERVALS_MAP['7'];
+        return isLower ? CHORD_INTERVALS_MAP['min'] : CHORD_INTERVALS_MAP['maj'];
+      }
+      return [0, 4, 7];
+    }
+
     function hsvToRgb(h, s, v) {
       h = ((h % 1.0) + 1.0) % 1.0;
       s = Math.min(1.0, Math.max(0.0, s));
@@ -2305,42 +2364,80 @@ def render_mood_html() -> str:
       ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
       ctx.fill();
 
-      // 6) Harmonic chord waveform ribbon across the frame
+      // 6) Acoustic chord waveform synthesis across the frame
       if (chordNameStr || chordRomanStr || st.status === 'Playing') {
+        const intervals = parseChordIntervals(chordNameStr, chordRomanStr, keyStr);
+        // Frequency ratios of each pitch in the chord (equal temperament: 2^(semitones/12))
+        const voiceRatios = intervals.map(semitones => Math.pow(2.0, semitones / 12.0));
+        const numVoices = voiceRatios.length;
+
+        // Dynamic volume & intensity level: reacts to sound power, energy, beat pulse, and room mic!
+        const volumeLevel = Math.max(0.12, Math.min(1.0,
+          (soundPower * 0.65) + (energy * 0.40) + (beatPulse * 0.32) + (micActive ? roomVibeLevel * 0.35 : 0)
+        ));
+        // Acoustic amplitude swells with intensity: quiet is delicate; intense is bold and tall!
+        const amp = H * (0.018 + 0.082 * volumeLevel);
+
         const waveHue = ((smoothFreq / 440.0) + chordHueOffset(chordRomanStr) + 1.0) % 1.0;
-        const waveRgb = hsvToRgb(waveHue, 0.88, 0.95);
-        const playheadX = W * (0.5 + 0.36 * Math.sin(posS * 0.55));
-        const cycles = 3.5 + (smoothFreq / 110.0) * 1.8;
-        const amp = H * (0.042 + 0.024 * surge);
+        const waveRgb = hsvToRgb(waveHue, 0.90, 0.98);
+        const baseCycles = 2.4 + (Math.min(bpm, 180.0) / 120.0) * 0.9;
+        const playheadX = W * (0.5 + 0.38 * Math.sin(posS * 0.45));
 
         ctx.save();
-        // Outer neon halo ribbon
-        ctx.beginPath();
-        const stepX = Math.max(3, Math.floor(W / 280));
-        for (let x = 0; x <= W; x += stepX) {
-          const ph = (x / W) * cycles * Math.PI * 2.0 - posS * 3.0;
-          let osc = Math.sin(ph) + 0.25 * Math.sin(ph * 2.0 + 0.6);
-          if (shape.wave === 'sawtooth') {
-            // Smooth 3-harmonic Fourier sawtooth so high-tension chords look edgy without vertical glitches
-            osc = 0.65 * Math.sin(ph) - 0.30 * Math.sin(2.0 * ph) + 0.16 * Math.sin(3.0 * ph);
-          } else if (shape.wave === 'triangle') {
-            const t = ((ph % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / (2 * Math.PI);
-            osc = 1.0 - 4.0 * Math.abs(t - 0.5);
+
+        // 6a) Faint acoustic voice harmonics (the individual notes of the chord floating in resonance)
+        for (let v = 0; v < numVoices; v++) {
+          const ratio = voiceRatios[v];
+          const voiceHue = (waveHue + (v / numVoices) * 0.18) % 1.0;
+          const voiceCol = hsvToRgb(voiceHue, 0.75, 0.90);
+          ctx.beginPath();
+          const stepX = Math.max(4, Math.floor(W / 180));
+          for (let x = 0; x <= W; x += stepX) {
+            const ph = (x / W) * baseCycles * ratio * Math.PI * 2.0 - posS * (ratio * 2.5);
+            const voiceOsc = Math.sin(ph);
+            const dPlay = (x - playheadX) / (W * 0.45);
+            const env = 0.40 + 0.60 * Math.exp(-(dPlay * dPlay));
+            const y = cy + (amp * 0.48) * voiceOsc * env;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
           }
-          const dPlay = (x - playheadX) / (W * 0.42);
-          const env = 0.48 + 0.52 * Math.exp(-(dPlay * dPlay));
-          const y = cy + amp * osc * env;
+          ctx.strokeStyle = rgbaStr(voiceCol, 0.14 + 0.08 * volumeLevel);
+          ctx.lineWidth = Math.max(1.0, 1.4 * scaleFactor);
+          ctx.stroke();
+        }
+
+        // 6b) Full composite acoustic chord interference waveform
+        ctx.beginPath();
+        const stepX = Math.max(2, Math.floor(W / 320));
+        for (let x = 0; x <= W; x += stepX) {
+          let compositeOsc = 0.0;
+          for (let v = 0; v < numVoices; v++) {
+            const ratio = voiceRatios[v];
+            const ph = (x / W) * baseCycles * ratio * Math.PI * 2.0 - posS * (ratio * 2.5);
+            // Fundamental sinusoid + 2nd & 3rd natural instrument harmonics
+            const osc = Math.sin(ph) + 0.28 * Math.sin(ph * 2.0) + 0.10 * Math.sin(ph * 3.0);
+            compositeOsc += osc;
+          }
+          compositeOsc = compositeOsc / Math.sqrt(numVoices);
+
+          // Harmonic envelope shaped around active playhead position
+          const dPlay = (x - playheadX) / (W * 0.40);
+          const env = 0.42 + 0.58 * Math.exp(-(dPlay * dPlay));
+          const y = cy + amp * compositeOsc * env;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = rgbaStr(waveRgb, 0.26);
-        ctx.lineWidth = 10 * scaleFactor;
+
+        // Outer acoustic neon glow
+        ctx.strokeStyle = rgbaStr(waveRgb, 0.32 + 0.20 * volumeLevel);
+        ctx.lineWidth = Math.max(6, 12 * scaleFactor);
         ctx.stroke();
 
-        // Inner bright ribbon core
-        ctx.strokeStyle = rgbaStr(waveRgb, 0.82);
-        ctx.lineWidth = 2.6 * scaleFactor;
+        // Inner bright acoustic core line
+        ctx.strokeStyle = rgbaStr(waveRgb, 0.92);
+        ctx.lineWidth = Math.max(1.8, 3.2 * scaleFactor);
         ctx.stroke();
+
         ctx.restore();
       }
 
