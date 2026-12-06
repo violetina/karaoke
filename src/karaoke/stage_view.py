@@ -206,7 +206,7 @@ def get_stage_state() -> dict[str, Any]:
             # Unknown: a songrec match carries no length. The chord overlay
             # treats that as nothing to compare rather than a mismatch.
             duration = 0.0
-            position_s = live["position_s"]
+            position_s = float(live.get("position_s") or 0.0)
             status = "Playing"
             sync_source = live["source"]
 
@@ -374,7 +374,9 @@ def get_stage_state() -> dict[str, Any]:
     active_line_idx = -1
     next_line_in: Optional[float] = None
     for idx, line in enumerate(lines):
-        t = line["time"]
+        t = line.get("time")
+        if t is None:
+            continue
         end_t = line.get("end")
         if t <= position_s:
             if end_t is None or position_s <= end_t:
