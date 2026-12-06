@@ -927,6 +927,100 @@ def play_playlist(
 
 
 @dj_mcp.tool()
+def play_spotify(playlist_or_query: str = "Release Radar") -> str:
+    """Trigger playback of a playlist or track directly on Spotify using the user's account.
+
+    Looks up the playlist name (e.g. 'Release Radar', 'Komijn', 'Hot Artists') or takes a Spotify URI,
+    starts playback on the active Spotify Connect device, and returns the playback status.
+    The Karaoke follower and TUI will automatically follow the playhead and scroll lyrics live.
+
+    Args:
+        playlist_or_query: Playlist name (case-insensitive) or a spotify:playlist:URI / spotify:track:URI.
+    """
+    from .spotify_client import SpotifyClient, SpotifyAuthError
+
+    try:
+        sp = SpotifyClient()
+    except Exception as e:
+        return json.dumps({"ok": False, "error": f"Spotify authentication failed: {e}"})
+
+    target = playlist_or_query.strip()
+    context_uri = None
+    uris = None
+
+    if target.startswith("spotify:playlist:") or "open.spotify.com/playlist/" in target:
+        import re
+        m = re.search(r"playlist[/:]([a-zA-Z0-9]+)", target)
+        if m:
+            context_uri = f"spotify:playlist:{m.group(1)}"
+    elif target.startswith("spotify:track:") or "open.spotify.com/track/" in target:
+        import re
+        m = re.search(r"track[/:]([a-zA-Z0-9]+)", target)
+        if m:
+            uris = [f"spotify:track:{m.group(1)}"]
+    else:
+        pid = sp.find_playlist(target)
+        if pid:
+            context_uri = f"spotify:playlist:{pid}"
+        else:
+            track_uri = sp.search_track("", target)
+            if track_uri:
+                uris = [track_uri]
+
+    if not context_uri and not uris:
+        return json.dumps({
+            "ok": False,
+            "error": f"Could not find Spotify playlist or track matching {target!r}."
+        })
+
+    devs = sp.devices()
+    device_id = None
+    for d in devs:
+        if d.get("is_active"):
+            device_id = d["id"]
+            break
+    if not device_id and devs:
+        device_id = devs[0]["id"]
+
+    try:
+        import requests
+        body = {}
+        if context_uri:
+            body["context_uri"] = context_uri
+        elif uris:
+            body["uris"] = uris
+
+        params = {"device_id": device_id} if device_id else {}
+        r = requests.put(
+            f"https://api.spotify.com/v1/me/player/play",
+            headers=sp._headers(),
+            params=params,
+            json=body,
+            timeout=10
+        )
+        if r.status_code not in (200, 204):
+            return json.dumps({
+                "ok": False,
+                "status_code": r.status_code,
+                "error": r.text,
+                "target_uri": context_uri or (uris[0] if uris else ""),
+                "devices": [d.get("name") for d in devs],
+                "message": "Spotify API requires an active Spotify player running (e.g. desktop app or open browser). Launch Spotify or kiosk first."
+            }, indent=2)
+
+        return json.dumps({
+            "ok": True,
+            "status": "playing",
+            "target": target,
+            "context_uri": context_uri or (uris[0] if uris else ""),
+            "device": next((d["name"] for d in devs if d["id"] == device_id), "default"),
+            "karaoke_follow": "Live: karaoke --spotify will track playback and scroll lyrics automatically."
+        }, indent=2)
+    except Exception as e:
+        return json.dumps({"ok": False, "error": f"Failed to start playback: {e}"})
+
+
+@dj_mcp.tool()
 def toggle_audio_video(mode: Optional[str] = None) -> str:
     """Read or switch the kiosk between Audio (Song) and Video mode on YouTube Music.
 
