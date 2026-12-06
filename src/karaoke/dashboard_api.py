@@ -1730,6 +1730,21 @@ def _retrieve_query_facts(query: str, now_artist: str = "", now_title: str = "")
         except Exception:
             pass
 
+    # Spotify playback request detection
+    if "spotify" in q_lower:
+        target_name = "Release Radar"
+        if "release radar" in q_lower:
+            target_name = "Release Radar"
+        elif "komijn" in q_lower:
+            target_name = "Komijn 2025"
+        elif "hot artist" in q_lower:
+            target_name = "Karaoke: Hot Artists & Friends (Top 20)"
+        facts.append(
+            f"SPOTIFY REQUEST DETECTED: The user is asking to play on Spotify. "
+            f"You MUST enthusiastically agree and include `[PLAY_SPOTIFY: {target_name}]` in your answer. "
+            f"Do NOT say you cannot connect to Spotify from the booth—you CAN trigger Spotify playback using [PLAY_SPOTIFY: ...]."
+        )
+
     # Same for a suggest question with real recommendations: fuzzy searches
     # match the question's own words ("after" -> "Cigarettes After Sex") and a
     # small model mixes those names into its pick.
@@ -1903,12 +1918,13 @@ def _dj_chat_system_prompt(
 
     action_instructions = (
         "You have live Karaoke MCP tools (`search_songs`, `suggest_next_tracks`, `get_now_playing`, "
-        "`play_track`, `play_playlist`, `player_control`, `get_live_queue`, `queue_next_in_player`, `edit_live_queue`, "
+        "`play_track`, `play_playlist`, `play_spotify`, `player_control`, `get_live_queue`, `queue_next_in_player`, `edit_live_queue`, "
         "`add_to_dj_playlist`, `get_dj_playlist`, `remove_from_dj_playlist`, `reorder_dj_playlist`, "
         "`clear_dj_playlist`, `toggle_audio_video`, `toggle_mic_recording`, `toggle_ui_switch`). "
         "When the user asks you to play, pause, skip, seek, choose/queue a song, edit the queue/playlist, "
         "or toggle a UI switch (such as mic recording, kiosk, radio, or audio/video mode), CALL the "
         "appropriate tool(s) first and report the real result concisely. "
+        "When the user asks to play on Spotify or play a Spotify playlist, call `play_spotify(playlist_or_query=...)`. "
         "To play or queue a song by mood/prompt, first find real track_id(s) via `search_songs` "
         "(you can pass `genre=` and `mood=` such as 'happy', 'energetic', 'dreamy', 'romantic', 'calm', 'sad') "
         "or `suggest_next_tracks`, then call `play_track(track_id=...)` or "
@@ -1922,6 +1938,8 @@ def _dj_chat_system_prompt(
         "Never claim you played or queued anything; you can only suggest. "
         "If the user asks you to play or queue a track, you MUST search the library via your semantic knowledge. "
         "To suggest a track, you must output `[QUEUE: Artist Name - Track Title]` with a real song in our library. "
+        "If the user asks to play Spotify or their Spotify Release Radar, enthusiastically agree and output "
+        "`[PLAY_SPOTIFY: Release Radar]`. Never claim you cannot connect to Spotify from the booth. "
     )
 
     return (
@@ -2119,6 +2137,16 @@ async def dj_chat_endpoint(body: ChatRequest):
                 if now_artist and target_track.lower().startswith(f"{now_artist.lower()} -"):
                     target_track = target_track[len(now_artist) + 2:].strip().lstrip("-").strip()
                 yield {"event": "action", "data": json.dumps({"action": "queue_suggestion", "track": target_track})}
+
+            spotify_match = re.search(r"\[PLAY_SPOTIFY:\s*([^\]]+)\]", full_text, re.IGNORECASE)
+            if spotify_match:
+                target_spotify = spotify_match.group(1).replace('"', '').replace("'", "").strip()
+                try:
+                    from .mcp_server import play_spotify
+                    sp_res = json.loads(play_spotify(target_spotify))
+                    yield {"event": "action", "data": json.dumps({"action": "play_spotify", "target": target_spotify, "result": sp_res})}
+                except Exception as ex:
+                    _log.warning("DJ chat play_spotify action error: %s", ex)
             yield {"event": "done", "data": json.dumps({"status": "complete"})}
         except Exception as e:
             _log.warning("%s DJ chat stream error: %s", chosen_provider, e)

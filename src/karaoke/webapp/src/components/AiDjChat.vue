@@ -228,7 +228,7 @@ const quickChips = computed(() => [
 
 const cleanText = (text) => {
   if (!text) return ''
-  return text.replace(/\[(FOCUS|QUEUE):[^\]]*\]?/g, '').trim()
+  return text.replace(/\[(FOCUS|QUEUE|PLAY_SPOTIFY):[^\]]*\]?/g, '').trim()
 }
 
 const toggleExpanded = () => {
