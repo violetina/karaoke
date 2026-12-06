@@ -341,3 +341,25 @@ def test_a_minor_tag_named_like_the_list_does_not_get_an_artist_in():
         artists = {r["artist"] for r in conn.execute(
             "SELECT artist FROM tracks WHERE track_id = ANY(%s)", (ids,)).fetchall()}
         assert artists == {"Guadalupe Pineda"}
+
+
+def test_hot_artists_and_friends_selection():
+    from karaoke import localcache
+
+    with localcache.connect() as conn:
+        conn.execute("INSERT INTO tracks (track_id, artist, title, play_count) VALUES (101, 'Hot Band', 'Hit Song', 10)")
+        conn.execute("INSERT INTO tracks (track_id, artist, title, play_count) VALUES (102, 'Friend Band', 'Cool Track', 0)")
+        conn.commit()
+
+        # Mock OpenSearch client finding 'Friend Band' as vector neighbor of 'Hot Band'
+        osc = MagicMock()
+        osc.search.side_effect = [
+            {"hits": {"hits": [{"_source": {"artist_vector": [0.1] * 384}}]}},
+            {"hits": {"hits": [{"_source": {"name": "Hot Band"}}, {"_source": {"name": "Friend Band"}}]}}
+        ]
+
+        ids = sp.hot_artists_and_friends_ids(conn, osc, top_n=5, friends_per_artist=2)
+        assert 101 in ids
+        assert 102 in ids
+        assert ids.index(101) < ids.index(102)
+

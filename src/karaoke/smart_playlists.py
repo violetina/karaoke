@@ -108,7 +108,7 @@ HEAD_FRACTION = 3
 STALE_PENALTY = 0.25
 
 #: Rules where a high play_count is the point of the list, not a reason to demote a track out of the pool.
-PLAY_POSITIVE_RULES = frozenset({"Smart: Sing-along Favourites"})
+PLAY_POSITIVE_RULES = frozenset({"Smart: Sing-along Favourites", "Smart: Hot Artists & Friends"})
 
 GENRES = ("blues", "jazz", "folk", "soul", "reggae", "country", "latin",
           "ambient", "electronic", "hip hop", "punk", "metal")
@@ -424,6 +424,60 @@ def discover_ids(conn) -> list[int]:
     return [int(r["track_id"]) for r in rows]
 
 
+def hot_artists_and_friends_ids(conn, os_client, top_n: int = 20,
+                                friends_per_artist: int = 3) -> list[int]:
+    """Tracks by your most played artists blended with their closest semantic vector peers."""
+    rows = conn.execute("""
+        SELECT artist FROM tracks
+        GROUP BY artist
+        HAVING sum(COALESCE(play_count, 0)) > 0
+        ORDER BY sum(COALESCE(play_count, 0)) DESC, count(*) DESC
+        LIMIT %s
+    """, (top_n,)).fetchall()
+    hot = [str(r["artist"]).strip() for r in rows if r["artist"]]
+    if not hot:
+        return []
+
+    friends = set(hot)
+    if os_client is not None:
+        try:
+            from .artist_rag import RAG_INDEX, VECTOR_FIELD
+            for artist_name in hot:
+                res = os_client.search(index=RAG_INDEX, body={
+                    "size": 1,
+                    "_source": [VECTOR_FIELD],
+                    "query": {"match": {"name": artist_name}}
+                })
+                hits = res.get("hits", {}).get("hits", [])
+                if hits and hits[0].get("_source", {}).get(VECTOR_FIELD):
+                    vec = hits[0]["_source"][VECTOR_FIELD]
+                    knn_res = os_client.search(index=RAG_INDEX, body={
+                        "size": friends_per_artist + 1,
+                        "_source": ["name", "library_names"],
+                        "query": {"knn": {VECTOR_FIELD: {"vector": vec, "k": 10}}}
+                    })
+                    for fh in knn_res.get("hits", {}).get("hits", [])[1:]:
+                        src = fh.get("_source", {})
+                        if src.get("name"):
+                            friends.add(str(src["name"]).strip())
+                        for ln in (src.get("library_names") or []):
+                            if ln:
+                                friends.add(str(ln).strip())
+        except Exception:
+            pass
+
+    track_rows = conn.execute("""
+        SELECT t.track_id
+        FROM tracks t
+        WHERE t.artist = ANY(%s)
+        ORDER BY t.play_count DESC,
+                 EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.track_id
+                          AND COALESCE(l.synced_lyrics, '') != '') DESC,
+                 t.track_id
+    """, (list(friends),)).fetchall()
+    return [int(r["track_id"]) for r in track_rows]
+
+
 #: (rule name suffix, first year, last year); the oldest list has no lower bound.
 DECADES = (("Before 1960", 0, 1959), ("1960s", 1960, 1969), ("1970s", 1970, 1979),
            ("1980s", 1980, 1989), ("1990s", 1990, 1999), ("2000s", 2000, 2009),
@@ -531,6 +585,9 @@ RULES: tuple[Rule, ...] = (
         Rule("Smart: To Discover",
              "Tracks you have never played, grouped smoothly by genre",
              lambda conn, osc: discover_ids(conn)),
+        Rule("Smart: Hot Artists & Friends",
+             "Your most played artists blended with their closest semantic vector peers, in flow order",
+             lambda conn, osc: hot_artists_and_friends_ids(conn, osc)),
     )
     + tuple(_decade_rule(*d) for d in DECADES)
 )
