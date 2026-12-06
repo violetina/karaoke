@@ -247,6 +247,24 @@ def get_now_playing() -> str:
                                    url="", duration=None, player=live["source"])
     if not meta or not (meta.artist or meta.title):
         try:
+            from .spotify_client import SpotifyClient
+            sp = SpotifyClient()
+            sp_pb = sp.current_playback()
+            if sp_pb and sp_pb.is_playing and (sp_pb.artist or sp_pb.title):
+                from types import SimpleNamespace
+                active_player = "spotify-connect"
+                meta = SimpleNamespace(
+                    artist=sp_pb.artist,
+                    title=sp_pb.title,
+                    album="",
+                    url=f"https://open.spotify.com/track/{sp_pb.track_id}" if sp_pb.track_id else "",
+                    duration=sp_pb.duration_ms / 1000.0 if sp_pb.duration_ms else None,
+                    player="spotify-connect"
+                )
+        except Exception:
+            pass
+    if not meta or not (meta.artist or meta.title):
+        try:
             # Fallback to playerctl default or recent play
             meta = playerctl.current_metadata()
         except Exception:

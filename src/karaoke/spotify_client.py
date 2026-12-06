@@ -264,14 +264,18 @@ class SpotifyClient:
     def playlist_track_uris(self, playlist_id: str) -> list[str]:
         """Return every track URI already in a playlist (paged)."""
         uris: list[str] = []
-        url: Optional[str] = f"{_API}/playlists/{playlist_id}/tracks?limit=100"
+        url: Optional[str] = f"{_API}/playlists/{playlist_id}/items?limit=100"
         while url:
             r = requests.get(url, headers=self._headers(), timeout=15)
+            if r.status_code == 404:
+                url = f"{_API}/playlists/{playlist_id}/tracks?limit=100"
+                r = requests.get(url, headers=self._headers(), timeout=15)
             if r.status_code != 200:
                 break
             data = r.json()
             for item in data.get("items") or []:
-                uri = ((item.get("track") or {}).get("uri") or "")
+                track_obj = item.get("item") or item.get("track") or {}
+                uri = track_obj.get("uri") or ""
                 if uri:
                     uris.append(uri)
             url = data.get("next")
