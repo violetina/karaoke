@@ -305,7 +305,7 @@ kustomize-check: ## Render both blue/green overlays (catches kustomize/helm erro
 	kubectl kustomize --enable-helm deploy/kustomize/overlays/blue  > /dev/null && echo "blue  overlay OK"
 	kubectl kustomize --enable-helm deploy/kustomize/overlays/green > /dev/null && echo "green overlay OK"
 
-kind-backup: ## Full backup of a cluster (CTX=kind-karaoke)
+kind-backup: ## Full backup of a cluster (CTX=kind-karaoke-green; default = COLOR)
 	bash scripts/kind_bg/backup.sh $(or $(CTX),$(BG_CONTEXT))
 
 kind-create: ## Create a kind cluster for COLOR (green|blue)

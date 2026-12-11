@@ -6,7 +6,7 @@
 # Then MANIFEST.sha256 + backup.json + updates the 'latest' symlink.
 set -euo pipefail
 
-CTX="${1:-kind-karaoke}"
+CTX="${1:-kind-karaoke-green}"   # the live colour; blue (kind-karaoke) only exists again after the next rotation
 REPO="/home/tina/karaoke"
 ROOT="/home/tina/karaoke-backups"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
