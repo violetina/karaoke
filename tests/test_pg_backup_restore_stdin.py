@@ -16,13 +16,15 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "kind_bg" / "pg_ba
 DUMP = b"PGDMP-fake-dump-bytes"
 
 
-def _fakes(tmp: Path) -> dict:
+def _fakes(tmp: Path, extra: dict | None = None) -> dict:
     bin_dir = tmp / "bin"
     bin_dir.mkdir()
     (bin_dir / "kubectl").write_text(textwrap.dedent("""\
         #!/usr/bin/env bash
         echo "kubectl $*" >> "$FAKE_LOG"
         case " $* " in *" get deploy/postgres "*) exit 0;; esac
+        case " $* " in *" psql "*) printf '%s\\n' $FAKE_DBS; exit 0;; esac
+        case " $* " in *" pg_dump "*) [ "${*: -1}" = "$FAKE_BAD_DB" ] && exit 1;; esac
         printf 'PGDMP-fake-dump-bytes'
     """))
     (bin_dir / "sudo").write_text(textwrap.dedent("""\
@@ -39,11 +41,12 @@ def _fakes(tmp: Path) -> dict:
         f.chmod(0o755)
     (tmp / "backups").mkdir()
     return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp / "calls.log"),
-            "FAKE_STDIN": str(tmp / "restore.stdin"), "BACKUP_ROOT": str(tmp / "backups")}
+            "FAKE_STDIN": str(tmp / "restore.stdin"), "BACKUP_ROOT": str(tmp / "backups"),
+            "FAKE_DBS": "karaoke postgres", "FAKE_BAD_DB": "-", **(extra or {})}
 
 
-def _run(tmp_path: Path, *args: str):
-    env = _fakes(tmp_path)
+def _run(tmp_path: Path, *args: str, extra: dict | None = None):
+    env = _fakes(tmp_path, extra)
     r = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
     log = (tmp_path / "calls.log").read_text().splitlines() if (tmp_path / "calls.log").exists() else []
     return r, log, tmp_path / "restore.stdin"
@@ -53,7 +56,7 @@ def test_restore_reads_stdin_not_a_path(tmp_path):
     r, log, stdin_file = _run(tmp_path, "kind-karaoke-green")
     assert r.returncode == 0, r.stderr
     restore = [l for l in log if l.startswith("pg_restore")]
-    assert len(restore) == 1
+    assert len(restore) == 2                      # karaoke + postgres
     assert "--no-owner -d karaoke_k8s_restore_tmp" in restore[0]
     assert ".dump" not in restore[0], f"pg_restore was given a file path (postgres cannot read /home/tina): {restore[0]}"
     assert stdin_file.read_bytes() == DUMP        # the dump reached pg_restore through stdin, intact
@@ -80,3 +83,26 @@ def test_missing_cluster_postgres_is_not_an_error(tmp_path):
     (tmp_path / "bin" / "kubectl").write_text("#!/usr/bin/env bash\nexit 1\n")
     r = subprocess.run(["bash", str(SCRIPT), "kind-nope"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "nothing to back up" in r.stdout
+
+
+def test_every_database_on_the_server_is_backed_up(tmp_path):
+    r, log, _ = _run(tmp_path, "kind-karaoke-green", extra={"FAKE_DBS": "karaoke obot2 postgres"})
+    assert r.returncode == 0, r.stderr
+    for db in ("karaoke", "obot2", "postgres"):          # obot2 = a database added later: picked up with no code change
+        assert f"host {db}_k8s ready" in r.stdout
+    assert "all 3 in-cluster database(s) backed up" in r.stdout
+
+
+def test_targets_never_touch_live_host_databases(tmp_path):
+    r, log, _ = _run(tmp_path, "kind-karaoke-green", extra={"FAKE_DBS": "karaoke postgres obot"})
+    created = [l.split()[-1] for l in log if l.startswith("createdb")]
+    assert created and all(c.endswith("_k8s_restore_tmp") for c in created), created
+    renames = [l for l in log if "RENAME TO" in l]
+    assert not any(l.rstrip().endswith(("RENAME TO karaoke", "RENAME TO obot", "RENAME TO postgres")) for l in renames)
+
+
+def test_one_failing_database_does_not_stop_the_others(tmp_path):
+    r, log, _ = _run(tmp_path, "kind-karaoke-green", extra={"FAKE_DBS": "karaoke postgres", "FAKE_BAD_DB": "karaoke"})
+    assert r.returncode == 1                              # the unit must show failed
+    assert "karaoke: FAILED" in r.stdout and "FAILED databases: karaoke" in r.stdout
+    assert "host postgres_k8s ready" in r.stdout          # the other database was still backed up
