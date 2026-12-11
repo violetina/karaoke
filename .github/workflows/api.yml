@@ -69,7 +69,8 @@ jobs:
           cache: pip
 
       - name: Install test dependencies
-        # The API tests only need the web stack plus the database driver; the
+        # The API tests need the web stack, the database driver and numpy/pillow (ctrl_api imports
+        # mood_still at module level, so collection fails without them); the
         # full project dependency set (whisper/torch/librosa) is not required
         # to exercise them.
         run: |
@@ -77,7 +78,8 @@ jobs:
           pip install pytest responses \
             "fastapi>=0.110.0" "uvicorn[standard]>=0.28.0" \
             "requests>=2.32" "rich>=13.7" httpx \
-            "psycopg[binary,pool]>=3.0.0"
+            "psycopg[binary,pool]>=3.0.0" \
+            numpy pillow
 
       - name: Run API and config tests
         # KARAOKE_PG_URL is deliberately not set here: tests/conftest.py pins it

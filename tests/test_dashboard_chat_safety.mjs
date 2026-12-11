@@ -17,6 +17,8 @@ for (const action of ['queue_suggestion', 'queue_track']) {
   let read = false
   const context = vm.createContext({
     ref, computed, nextTick, TextDecoder,
+    onMounted: () => {},   // the mount hook loads the provider list over the network; this test only drives handleSend
+    localStorage: { getItem: () => null, setItem: () => {} },   // the component reads the saved AI provider
     defineProps: () => ({}),
     defineEmits: () => (...args) => emitted.push(args),
     fetch: async () => ({ body: { getReader: () => ({ read: async () => {
