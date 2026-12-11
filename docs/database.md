@@ -30,6 +30,21 @@ semantic/vector search and is always rebuilt from this database.
     `obot` on the host. A host service that is missing `KARAOKE_PG_URL` fails with "database does not exist"
     instead of writing to a stale copy.
 
+!!! info "Celery results live in the in-cluster Postgres too (since 2026-12-11)"
+    The Celery result backend is the database **`celery_results`** on the same in-cluster Postgres
+    (tables `celery_taskmeta`, `celery_tasksetmeta`, created by Celery). The workers and Flower get
+    `CELERY_RESULT_BACKEND=db+postgresql+psycopg://...@active.karaoke.internal:30432/celery_results`
+    from `~/.config/environment.d/51-karaoke-celery-results.conf` (mode 600, not in git; it holds the
+    password). Without that variable `celery_app.py` still falls back to the SQLite file
+    `<data dir>/celery-results.sqlite`, which is kept untouched as an archive (285,777 results from
+    2026-09-07 to 2026-12-11; it was not migrated). The nightly `pg_backup.sh` copies `celery_results`
+    to the host like every other in-cluster database.
+
+    Apply a change: `systemctl --user set-environment CELERY_RESULT_BACKEND=...` (or log in again) and restart
+    `karaoke-celery-worker`, `-sync`, `-clap` and `-flower` while the queues are empty. Roll back: delete the
+    environment file, `systemctl --user unset-environment CELERY_RESULT_BACKEND`, restart the same four units.
+    Nothing expires results yet (no `celery beat`), so `celery_taskmeta` grows without limit.
+
 ## PostgreSQL (current backend)
 
 | Setting | Value |
