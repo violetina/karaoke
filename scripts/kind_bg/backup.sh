@@ -19,17 +19,21 @@ echo "[backup] -> $OUT (context $CTX)"
 # 1.1 config inventory
 bash "$HERE/inventory.sh" "$CTX" "$OUT"
 
-# 1.2 RabbitMQ definitions (via the host-forwarded mgmt port if up, else skip)
+# 1.2 RabbitMQ definitions via the cluster NodePort (mgmt 15672 -> 30156) on the dnsmasq *.active name.
+# Nothing listens on the host's localhost:15672; the old default made this step always skip.
+RABBITMQ_MGMT="${RABBITMQ_MGMT:-http://mq.active.karaoke.internal:30156}"
 mkdir -p "$OUT/rabbitmq"
-if curl -fsS -u guest:guest http://localhost:15672/api/definitions -o "$OUT/rabbitmq/definitions.json" 2>/dev/null; then
-  curl -fsS -u guest:guest http://localhost:15672/api/queues -o "$OUT/rabbitmq/queues.json" 2>/dev/null || true
+if curl -fsS -u guest:guest "$RABBITMQ_MGMT/api/definitions" -o "$OUT/rabbitmq/definitions.json" 2>/dev/null; then
+  curl -fsS -u guest:guest "$RABBITMQ_MGMT/api/queues" -o "$OUT/rabbitmq/queues.json" 2>/dev/null || true
   echo "[backup] rabbitmq definitions captured"
 else
-  echo "[backup] WARN: RabbitMQ mgmt (localhost:15672) unreachable; skipped"
+  echo "[backup] WARN: RabbitMQ mgmt ($RABBITMQ_MGMT) unreachable; skipped"
 fi
 
-# 1.3 OpenSearch logical dump. OS_URL defaults to the host-mapped NodePort.
-OS_URL="${OS_URL:-http://localhost:9200}"
+# 1.3 OpenSearch logical dump (read-only: dump never writes to the cluster). OS_URL > OPENSEARCH_URL (set for the
+# karaoke units by deploy/systemd/karaoke-.service.d) > the NodePort via the dnsmasq *.active name. Nothing listens
+# on the host's localhost:9200, so the old default made set -e abort the whole backup here.
+OS_URL="${OS_URL:-${OPENSEARCH_URL:-http://os.active.karaoke.internal:30920}}"
 echo "[backup] OpenSearch dump from $OS_URL"
 "$REPO/.venv/bin/python" "$HERE/os_dump.py" dump --url "$OS_URL" --out "$OUT/opensearch" \
   --include "karaoke-*" "tracks*" ".kibana_1"
