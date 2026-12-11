@@ -12,16 +12,23 @@ semantic/vector search and is always rebuilt from this database.
     the configurable Celery result backend (`celery-results.sqlite`); neither is
     the music library. See [Migration status](#migration-status) for details.
 
-!!! info "Two Postgres instances + one backup DB (since 2026-11-28)"
-    The host `karaoke` database below is what desktop tooling, Celery workers and
-    the MCP server open on `localhost:5432`; it was also the seed source for the
-    cluster. The **in-cluster** `karaoke-api` now has its own Postgres inside kind
-    (`postgres.karaoke.svc.cluster.local:5432`, database `karaoke`, image
-    `postgres:18-alpine`), set through `KARAOKE_PG_URL` in
-    `deploy/k8s/deployment.yaml`. That cluster DB is backed up daily by
-    `karaoke-k8s-pgbackup.timer` into the separate host database `karaoke_k8s`
-    via `scripts/kind_bg/pg_backup.sh`. The live host `karaoke` DB is never the
-    backup target. See [Blue/green kind upgrade](howto-blue-green-kind-upgrade.md).
+!!! info "The live database is the IN-CLUSTER Postgres (since 2026-12-11 20:10)"
+    Every karaoke service (the host `karaoke-api`, `ctrl-api`, Celery workers, MCP server, dashboard API and
+    the in-cluster `karaoke-api`) uses the Postgres inside kind: database `karaoke`, image `postgres:18-alpine`.
+    Host services reach it through the NodePort **`active.karaoke.internal:30432`**
+    (`deploy/k8s/postgres.yaml`, deployed by ArgoCD `karaoke-green`; the `active` name follows a blue/green
+    rotation). In-cluster clients use `postgres.karaoke.svc.cluster.local:5432`.
+
+    **Where it is configured:** host services get `KARAOKE_PG_URL` from
+    `~/.config/environment.d/50-karaoke-db.conf` (mode 600, not in git) and, for the running user manager,
+    `systemctl --user set-environment`. The hard-coded fallback `localhost:5432/karaoke` in `config.py` /
+    `localcache.py` is now deliberately a dead end: the old host database was renamed.
+
+    **The host Postgres is backup only.** `karaoke-k8s-pgbackup.timer` (04:30) copies every in-cluster
+    database into `<db>_k8s` on the host (`scripts/kind_bg/pg_backup.sh`). `karaoke_pre_cutover_20261211` on
+    the host is the pre-cutover copy of the old live DB (frozen 2026-12-11 20:10); obot keeps its own database
+    `obot` on the host. A host service that is missing `KARAOKE_PG_URL` fails with "database does not exist"
+    instead of writing to a stale copy.
 
 ## PostgreSQL (current backend)
 
