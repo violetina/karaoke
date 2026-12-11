@@ -482,6 +482,8 @@ systemd-install: ## Install/refresh the karaoke systemd --user units (symlinks t
 	ln -sf $(CURDIR)/deploy/systemd/karaoke-k8s-pgbackup.service $(HOME)/.config/systemd/user/
 	ln -sf $(CURDIR)/deploy/systemd/karaoke-k8s-pgbackup.timer $(HOME)/.config/systemd/user/
 	ln -sf $(CURDIR)/deploy/systemd/karaoke.target $(HOME)/.config/systemd/user/
+	# one drop-in for every karaoke-*.service: where the cluster-hosted backends are (OPENSEARCH_URL ...)
+	ln -sfn $(CURDIR)/deploy/systemd/karaoke-.service.d $(HOME)/.config/systemd/user/karaoke-.service.d
 	systemctl --user daemon-reload
 	systemctl --user enable karaoke.target karaoke-healthcheck.timer karaoke-k8s-pgbackup.timer
 	@echo "Installed. Start with: make systemd-up"

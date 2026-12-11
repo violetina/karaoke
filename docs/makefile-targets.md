@@ -59,7 +59,7 @@ k8s-port-forward             Expose the library API on http://localhost:8080
 k8s-seed-db                  [deprecated since 1.11.0] Legacy SQLite snapshot copy (obsolete for the PostgreSQL API; do not use)
 k8s-status                   Show deployed karaoke resources
 k8s-undeploy                 Remove the karaoke API from the cluster (keeps the PVC)
-kind-backup                  Full backup of a cluster (CTX=kind-karaoke)
+kind-backup                  Full backup of a cluster (CTX=kind-karaoke-green; default = COLOR)
 kind-create                  Create a kind cluster for COLOR (green|blue)
 kind-deploy                  Render+apply the COLOR overlay (server-side) to its cluster
 kind-rollback                Roll back to the previous colour
