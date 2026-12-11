@@ -110,9 +110,14 @@ metadata:
     app.kubernetes.io/name: postgres
     app.kubernetes.io/part-of: karaoke
 spec:
+  # NodePort so the host-side services (karaoke-api, celery, mcp ...) can reach the live database:
+  # postgresql://...@active.karaoke.internal:30432/karaoke. In-cluster clients keep using the ClusterIP name.
+  # Reachable only on the kind node's docker-network IPs (no extraPortMappings => not on the LAN); password auth.
+  type: NodePort
   ports:
     - name: postgres
       port: 5432
       targetPort: 5432
+      nodePort: 30432
   selector:
     app.kubernetes.io/name: postgres
