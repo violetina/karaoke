@@ -5,7 +5,7 @@
 # live host DBs. Also drops the dump into the current backup dir if given.
 set -euo pipefail
 
-CTX="${1:-kind-karaoke}"
+CTX="${1:-kind-karaoke-green}"
 OUTDIR="${2:-}"
 DST=karaoke_k8s
 TMP=karaoke_k8s_restore_tmp
@@ -26,8 +26,9 @@ else
   PGRESTORE=(sudo -n -u postgres /usr/bin/pg_restore)
 fi
 
-# Host-side tools run as postgres (sudo), so the dump must be traversable.
-# scratch/ lives under a 700 parent; backups/ is 755 and writable by tina.
+# Host-side tools run as postgres (sudo). postgres cannot traverse /home/tina (mode 750), so it must NOT be handed a
+# file path under it: pg_restore reads the dump from STDIN (tina opens the file, postgres only receives the stream).
+# Passing the path made every nightly run fail with "could not open input file: Permission denied" from 2026-12-06.
 BACKUP_ROOT="${BACKUP_ROOT:-/home/tina/karaoke-backups}"
 work="$(mktemp -d "$BACKUP_ROOT/.pgdump.XXXXXX")"; trap 'rm -rf "$work"' EXIT
 chmod 755 "$work"
@@ -44,7 +45,7 @@ chmod 644 "$dump"
 echo "[pg] restore into $TMP on host"
 "${DROPDB[@]}" --if-exists "$TMP"
 "${CREATEDB[@]}" "$TMP"
-"${PGRESTORE[@]}" --no-owner -d "$TMP" "$dump"
+"${PGRESTORE[@]}" --no-owner -d "$TMP" < "$dump"
 
 echo "[pg] atomic swap -> $DST"
 "${PSQL[@]}" -d postgres -c "ALTER DATABASE $DST RENAME TO $PREV" 2>/dev/null || true

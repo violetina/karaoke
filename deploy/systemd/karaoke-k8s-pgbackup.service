@@ -7,5 +7,5 @@ Wants=network-online.target
 Type=oneshot
 # Resolve the active cluster context from the switch state file (default blue).
 Environment=PATH=/home/tina/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/bash -lc 'ctx=$(sed -n "s/^context=//p" "$HOME/.config/karaoke/active-cluster" 2>/dev/null || echo kind-karaoke); exec bash /home/tina/karaoke/scripts/kind_bg/pg_backup.sh "$ctx"'
+ExecStart=/bin/bash -lc 'ctx=$(sed -n "s/^context=//p" "$HOME/.config/karaoke/active-cluster" 2>/dev/null || echo kind-karaoke-green); exec bash /home/tina/karaoke/scripts/kind_bg/pg_backup.sh "$ctx"'
 Nice=10
