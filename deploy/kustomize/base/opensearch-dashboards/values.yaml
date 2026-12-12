@@ -1,4 +1,4 @@
-# OpenSearch Dashboards values for the local kind-karaoke cluster (dev only).
+# OpenSearch Dashboards values for the local kind cluster (dev only).
 # Security plugin disabled to match deploy/opensearch-values.yaml.
 # Exposed to the host on 127.0.0.1:5601 via karaoke-dashboards-forward.service.
 opensearchHosts: "http://opensearch-cluster-master:9200"
