@@ -451,6 +451,21 @@ The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollba
 `opensearch_security.cookie.secure` stays false until everyone uses the https name; listening on the LAN address needs a deliberate
 change + a narrow UFW rule; Postgres/AMQP stay plain (not HTTP).
 
+**Docs sites (static Quartz builds, same host).** One Quartz project folder per site (`~/wiki-sites/<site>/`, engine and `node_modules` shared
+from `~/wiki-web`), each with its OWN `quartz.config.yaml` in git under `deploy/docs-sites/<site>/` (no more swapping a `.bak` over one config).
+`scripts/docs_sites.sh [karaoke|violetina|all]` builds and publishes to `/srv/docs/docs-<site>/` (directory names equal the URL prefixes).
+- `https://app.karaoke.internal/docs-karaoke/`: karaoke project docs (`~/wiki-web/content`, filled by `make wiki-build`). Open.
+- `https://app.karaoke.internal/docs-violetina/`: the personal wiki (`~/wiki`). **Basic auth**: login in OpenBao
+  `kv-work/karaoke/docs-violetina`, rendered as an apr1 hash into `/etc/nginx/htpasswd-docs-violetina` (root:nginx 640) by
+  `scripts/docs_auth.py setup|render|show`. Quartz itself has no auth (it is a static site generator). Rotate: change the value in OpenBao, `render`.
+- `~/wiki` mixes three domains by symlink: its own (AI/ML and audio research), `fleet-wiki` -> `/srv/wiki/meemoo` (work fleet KB) and
+  `outbox` -> `/srv/agent-outbox` (raw agent output). The violetina site ignores the last two in its config. Links from the six hub pages
+  into `outbox/...` therefore 404 on this site (10 found by the crawl); fixing that means separating the sources, not un-ignoring them.
+- Open: the old live-preview `quartz build --serve ... --port 8080` (`wiki-web.service`) still listens on `*:8080` without auth, serving
+  `~/wiki` including the fleet wiki and outbox. It is meant to be stopped once these sites are accepted.
+- Gotcha fixed here: a helper that wrote a file into `/etc/nginx` also ran `install -d -m 700` on the parent and made `/etc/nginx` private,
+  so the workers could not read the password file (500 on every login attempt). Writing a file must never change an existing directory's mode.
+
 Known limit: a terminating proxy does not enable `securityadmin.sh` (it needs TLS on the OpenSearch node itself plus a client certificate), so
 the live "403 instead of 401" note under OpenSearch auth stays as documented.
 

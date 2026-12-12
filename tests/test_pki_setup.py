@@ -28,8 +28,12 @@ class PolicyAndRoleTests(unittest.TestCase):
 
 class HygieneTests(unittest.TestCase):
     def test_credentials_directory_is_root_only(self):
-        self.assertEqual(SRC.count('"install", "-d", "-m", "700", "-o", "root", "-g", "root"'), 2)
+        self.assertEqual(SRC.count('"install", "-d", "-m", "700", "-o", "root", "-g", "root"'), 1)   # only setup() makes CREDS_DIR private
         self.assertIn('"-m", "600", "-o", "root", "-g", "root"', SRC)
+
+    def test_writing_a_file_never_changes_the_mode_of_an_existing_directory(self):
+        body = SRC[SRC.index("def sudo_write"):SRC.index("def root_token")]
+        self.assertIn('"mkdir", "-p"', body); self.assertNotIn('"-m", "700"', body.split("NamedTemporaryFile")[0])
 
     def test_no_secret_is_ever_printed(self):
         for line in SRC.splitlines():

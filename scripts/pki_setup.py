@@ -63,7 +63,9 @@ def sudo_exists(p: str) -> bool:
 
 
 def sudo_write(dest: str, content: str) -> None:
-    subprocess.run(["sudo", "install", "-d", "-m", "700", "-o", "root", "-g", "root", str(pathlib.Path(dest).parent)], check=True)
+    # create the parent if missing but NEVER change the mode of an existing one (/etc/nginx must stay 755: workers read files in it);
+    # callers that need a private directory create it themselves (see setup(): CREDS_DIR is 700)
+    subprocess.run(["sudo", "mkdir", "-p", str(pathlib.Path(dest).parent)], check=True)
     with tempfile.NamedTemporaryFile("w", delete=False) as t:        # 0600 by default
         t.write(content)
     try:
