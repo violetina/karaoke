@@ -61,7 +61,7 @@ kubectl --context "$(sed -n 's/^context=//p' ~/.config/karaoke/active-cluster)" 
   --from-literal=password="$RABBITMQ_PASS" --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-The broker no longer has a `guest` user. After changing the secret, restart the `amqp-celery-eventsource` pod.
+**Preferred: do not create it by hand.** `rabbitmq-secret` is owned by an `ExternalSecret` (External Secrets Operator, store `vault-backend`, see [Secrets](platform-services.md#secrets-openbao)) that reads `kv-work/karaoke/rabbitmq`; the manual command above is only the fallback when ESO is not installed. The broker no longer has a `guest` user. After changing the secret, restart the `amqp-celery-eventsource` pod.
 
 ## Apply the karaoke event hooks
 

@@ -283,7 +283,27 @@ How a service gets it: `bao-karaoke-env.service` (user unit, runs at login) logs
 `deploy/systemd/karaoke-.service.d/20-secrets.conf` loads it into every `karaoke-*` unit. Run `scripts/bao_env.py` by hand
 to re-render after changing a secret, then restart the units that use it.
 
-Add a secret: store it at `kv-work/karaoke/<name>` and add one line to `MAP` in `scripts/bao_env.py`.
+**Inside the kind cluster: External Secrets Operator.** ESO (Helm chart, pinned, Argo app `external-secrets-green`) and a
+`ClusterSecretStore` named **`vault-backend`** (app `external-secrets-store-green`) — the same name and kind the platform
+clusters use, so `ExternalSecret` manifests are portable between kind and AKS. It reads the local OpenBao at
+`http://172.30.0.1:8200` (the docker bridge gateway; OpenBao has a second listener there, see below) with the
+read-only AppRole **`karaoke-eso`** (policy `karaoke-eso`: read `kv-work/data/karaoke/*`, nothing else). Unlike the
+platform store (unscoped, CM-168) only the namespaces under `spec.conditions` may use it (today: `argo-events`).
+Today it feeds `argo-events/rabbitmq-secret` (an `ExternalSecret`; the eventsource reads that secret name).
+
+Bring-up (once per cluster): `make eso-bootstrap` creates `external-secrets/vault-approle-eso` from
+`~/.config/karaoke/eso-role-id` and `eso-secret-id` (mode 600, not in git), then sync `external-secrets-green` and, when its
+CRDs are up, `external-secrets-store-green`. Use it for a new secret: store it at `kv-work/karaoke/<name>`, add the
+namespace to the store's `conditions`, add an `ExternalSecret` with `secretStoreRef: vault-backend` and
+`remoteRef.key: karaoke/<name>`.
+
+**OpenBao listener.** `/etc/openbao/openbao.hcl` has a second `listener "tcp"` on `172.30.0.1:8200` (docker bridge `karaoke-net`
+gateway, plain HTTP, reachable only from that bridge) next to `127.0.0.1:8200`. A drop-in for `openbao.service`
+(`Restart=on-failure`, `RestartSec=10`, no start limit) makes it retry until docker has created the bridge at boot. A restart of
+OpenBao seals it (Shamir, no auto-unseal): unseal it, then `systemctl --user restart bao-karaoke-env.service`.
+Not TLS yet: before this carries work secrets, put TLS on that listener.
+
+Add a secret for the host services: store it at `kv-work/karaoke/<name>` and add one line to `MAP` in `scripts/bao_env.py`.
 Rotate: write the new value to OpenBao, update the service that owns it (for RabbitMQ: the management API user), re-render,
 restart the units. Still on disk and to be moved next: the Postgres URL (`~/.config/environment.d/50-karaoke-db.conf`) and the
 Celery results URL (`51-karaoke-celery-results.conf`).

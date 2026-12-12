@@ -72,3 +72,39 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: default
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-secrets-green
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: karaoke
+    karaoke.color: green
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/violetina/karaoke.git
+    targetRevision: main
+    path: deploy/kustomize/overlays/green/external-secrets
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-secrets
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-secrets-store-green
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: karaoke
+    karaoke.color: green
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/violetina/karaoke.git
+    targetRevision: main
+    path: deploy/kustomize/overlays/green/external-secrets-store
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-secrets

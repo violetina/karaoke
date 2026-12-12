@@ -43,7 +43,7 @@ K8S_NAMESPACE ?= karaoke
         upgrade-timings upgrade-timings-dry-run \
         index-youtube-cache db-cleanup db-cleanup-dry-run flatten-counts vector-index vector-index-dry-run vector-status folder-scan \
         mq-port-forward postprocess-worker celery-worker celery-sync-worker celery-flower postprocess-enqueue-all \
-        systemd-install systemd-uninstall systemd-up systemd-down systemd-status health \
+        systemd-install eso-bootstrap systemd-uninstall systemd-up systemd-down systemd-status health \
         auth-spotify auth-youtube auth-status sample audio-check \
         recordings recording-show recording-analyse batch-enrich-vectors batch-sync-av \
         artists artist-index
@@ -488,6 +488,14 @@ systemd-install: ## Install/refresh the karaoke systemd --user units (symlinks t
 	systemctl --user daemon-reload
 	systemctl --user enable karaoke.target karaoke-healthcheck.timer karaoke-k8s-pgbackup.timer bao-karaoke-env.service
 	@echo "Installed. Start with: make systemd-up"
+
+eso-bootstrap: ## Create Secret external-secrets/vault-approle-eso (AppRole for the ClusterSecretStore) from ~/.config/karaoke/eso-*-id
+	@ctx=$$(sed -n 's/^context=//p' $(HOME)/.config/karaoke/active-cluster); [ -n "$$ctx" ] || { echo "no active cluster in ~/.config/karaoke/active-cluster"; exit 1; }; \
+	for f in eso-role-id eso-secret-id; do [ -s $(HOME)/.config/karaoke/$$f ] || { echo "missing $(HOME)/.config/karaoke/$$f (see docs/platform-services.md#secrets-openbao)"; exit 1; }; done; \
+	kubectl --context $$ctx create namespace external-secrets --dry-run=client -o yaml | kubectl --context $$ctx apply -f - && \
+	kubectl --context $$ctx -n external-secrets create secret generic vault-approle-eso \
+	  --from-file=role-id=$(HOME)/.config/karaoke/eso-role-id --from-file=secret-id=$(HOME)/.config/karaoke/eso-secret-id \
+	  --dry-run=client -o yaml | kubectl --context $$ctx apply -f - && echo "vault-approle-eso ready in $$ctx"
 
 systemd-uninstall: ## Stop and remove the karaoke systemd --user units
 	-systemctl --user disable --now karaoke.target karaoke-healthcheck.timer
