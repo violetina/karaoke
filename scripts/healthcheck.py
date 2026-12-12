@@ -171,9 +171,21 @@ def check_opensearch() -> tuple[str, str]:
     """Vector search. Reached through a kind extraPortMapping, not a
     port-forward, so it comes back with the cluster container rather than
     needing a host service."""
+    import urllib.error
+
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+    from karaoke.osclient import auth_header
+
     url = OPENSEARCH_URL
-    return (OK, url) if _http_ok(url) else (
-        FAIL, f"{url} unreachable (is the kind cluster up?)")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=auth_header()), timeout=4.0) as resp:
+            return (OK, url) if 200 <= resp.status < 400 else (FAIL, f"{url} answered HTTP {resp.status}")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):      # up, but our login is missing/wrong: say so instead of "unreachable"
+            return FAIL, f"{url} is up but rejected the login (HTTP {e.code}; is bao-karaoke-env rendered?)"
+        return FAIL, f"{url} answered HTTP {e.code}"
+    except Exception:  # noqa: BLE001
+        return FAIL, f"{url} unreachable (is the kind cluster up?)"
 
 
 def check_mcp() -> tuple[str, str]:

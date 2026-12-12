@@ -1,6 +1,7 @@
 """OpenSearch client + index bootstrap for karaoke-000."""
 from __future__ import annotations
 
+import base64
 import os
 from typing import Any
 
@@ -10,10 +11,25 @@ from .config import settings
 
 
 def auth() -> tuple[str, str] | None:
-    """The service's own OpenSearch login (role karaoke_app), rendered from OpenBao by scripts/bao_env.py.
-    None when unset, which keeps working while the cluster still allows anonymous access."""
-    user, password = os.environ.get("OPENSEARCH_USER"), os.environ.get("OPENSEARCH_PASSWORD")
-    return (user, password) if user and password else None
+    """The OpenSearch login this process should use, or None (works while the cluster still allows anonymous access).
+
+    An explicit ``OS_USER``/``OS_PASSWORD`` pair wins: that is the read-everything ``backup`` login the backup and ops scripts
+    source from ``$XDG_RUNTIME_DIR/karaoke/backup.env``. Otherwise the service's own login (role ``karaoke_app``,
+    ``OPENSEARCH_USER``/``OPENSEARCH_PASSWORD``), rendered from OpenBao by scripts/bao_env.py.
+    """
+    for user_var, pass_var in (("OS_USER", "OS_PASSWORD"), ("OPENSEARCH_USER", "OPENSEARCH_PASSWORD")):
+        user, password = os.environ.get(user_var), os.environ.get(pass_var)
+        if user and password:
+            return (user, password)
+    return None
+
+
+def auth_header() -> dict[str, str]:
+    """:func:`auth` as an HTTP ``Authorization`` header, for stdlib ``urllib`` callers (which cannot take a login in the URL)."""
+    creds = auth()
+    if not creds:
+        return {}
+    return {"Authorization": "Basic " + base64.b64encode(f"{creds[0]}:{creds[1]}".encode()).decode()}
 
 
 def client() -> OpenSearch:

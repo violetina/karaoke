@@ -14,14 +14,19 @@ import argparse
 import datetime as dt
 import json
 import subprocess
+import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))   # works from a checkout, not only an installed package
+from karaoke.osclient import auth_header  # noqa: E402
 
 
 def call(url: str, method: str = "GET", body: dict | None = None) -> tuple[int, dict | list | str]:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", **auth_header()})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             raw = resp.read().decode()
