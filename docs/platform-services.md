@@ -438,7 +438,12 @@ The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollba
   `/etc/ssl/certs` and the bundle. curl, python and openssl verify without `-k`.
   **Firefox has its own store**: Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import the file from
   `curl http://127.0.0.1:8200/v1/pki/ca/pem`.
-- URLs: `https://dash.karaoke.internal/`, `https://os.karaoke.internal/`, `https://mq.karaoke.internal/`. The plain NodePorts are unchanged.
+- URLs: **one host `https://app.karaoke.internal/`**: `/` = karaoke dashboard (host :8900; SSE, so `proxy_buffering off`), `/search/` = OpenSearch API
+  (prefix stripped by nginx), `/kibana` = **redirect** to `https://dash.karaoke.internal/`. Why a redirect and not a real path: Dashboards would need
+  `server.basePath` + a restart, and that changes its plain NodePort URL, which the health checks, `switch.sh` and the repair script call. RabbitMQ
+  management and Flower stay out of the single host on purpose (`https://mq.karaoke.internal/`; Flower on its own port). The older names
+  `dash|os|mq.karaoke.internal` keep working. The certificate carries all four names; `tls_renew.py` re-issues by itself when a name is added to `NAMES`.
+  The plain NodePorts are unchanged.
 - Rollback: `systemctl disable --now nginx karaoke-tls-renew.timer`, remove `/etc/dnsmasq.d/karaoke-tls.conf` (restart dnsmasq), restore
   `nginx.conf.gentoo-default`, delete the CA file and run `update-ca-certificates --fresh`.
 
