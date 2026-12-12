@@ -70,7 +70,7 @@ The connection string is read **directly from the environment** by
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `KARAOKE_PG_URL` | `postgresql://karaoke:karaoke@localhost:5432/karaoke` | Postgres connection string. This is the only variable that affects which database is opened. |
+| `KARAOKE_PG_URL` | `postgresql://karaoke:karaoke@localhost:5432/karaoke` | Postgres connection string. This is the only variable that affects which database is opened. On this workstation the value is not typed anywhere: `scripts/bao_env.py` builds it from OpenBao `kv-work/karaoke/postgres` (see [Secrets](platform-services.md#secrets-openbao)); the localhost default is for a throwaway dev database only. |
 | `KARAOKE_DATA_DIR` | `~/.local/share/karaoke` | Caches, artwork and the legacy `karaoke.db` snapshot. |
 
 !!! warning "`KARAOKE_DB_BACKEND` and `KARAOKE_DB_URL` are vestigial"

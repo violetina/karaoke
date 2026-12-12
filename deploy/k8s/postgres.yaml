@@ -63,10 +63,19 @@ spec:
             - name: postgres
               containerPort: 5432
           env:
+            # Role and password come from Secret postgres-credentials (ExternalSecret <- OpenBao kv-work/karaoke/postgres, see
+            # deploy/kustomize/base/external-secrets-store). Only used when the data directory is initialised; an existing
+            # volume keeps its role password, which is then rotated with ALTER ROLE (docs/platform-services.md).
             - name: POSTGRES_USER
-              value: karaoke
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: username
             - name: POSTGRES_PASSWORD
-              value: karaoke
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: password
             - name: POSTGRES_DB
               value: karaoke
             # The image refuses to initialise into a non-empty directory, and

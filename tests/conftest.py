@@ -1,4 +1,8 @@
 import os
+
+# Never pick up the developer's rendered OpenBao secrets (src/karaoke/__init__.py loads them): tests must be hermetic.
+os.environ["KARAOKE_SECRETS_ENV"] = "/nonexistent/secrets.env"
+
 import pytest
 import psycopg
 import psycopg_pool

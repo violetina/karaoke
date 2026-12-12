@@ -4,3 +4,5 @@ resources:
   - clustersecretstore.yaml
   - externalsecret-rabbitmq.yaml
   - externalsecret-rabbitmq-broker.yaml
+  - externalsecret-postgres.yaml
+  - externalsecret-obot.yaml
