@@ -35,3 +35,23 @@ class NginxFrontTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocsSitesTests(unittest.TestCase):
+    def _block(self, prefix):
+        a = CONF.index(f"location /{prefix}/ {{"); return CONF[a:CONF.index("}", a)]
+
+    def test_violetina_needs_a_login_and_karaoke_does_not(self):
+        v, k = self._block("docs-violetina"), self._block("docs-karaoke")
+        self.assertIn("auth_basic ", v); self.assertIn("auth_basic_user_file /etc/nginx/htpasswd-docs-violetina;", v)
+        self.assertNotIn("auth_basic", k)
+
+    def test_sites_are_static_files_under_srv_docs_named_like_their_prefix(self):
+        for s in ("docs-karaoke", "docs-violetina"):
+            b = self._block(s); self.assertIn("root /srv/docs;", b); self.assertIn("try_files $uri $uri.html $uri/index.html =404;", b)
+
+    def test_the_personal_site_does_not_publish_the_other_domains(self):
+        cfg = (ROOT / "deploy/docs-sites/violetina/quartz.config.yaml").read_text()
+        self.assertRegex(cfg, r"(?m)^    - fleet-wiki\b"); self.assertRegex(cfg, r"(?m)^    - outbox\b")
+        for s in ("karaoke", "violetina"):
+            self.assertIn(f"baseUrl: app.karaoke.internal/docs-{s}", (ROOT / f"deploy/docs-sites/{s}/quartz.config.yaml").read_text())
