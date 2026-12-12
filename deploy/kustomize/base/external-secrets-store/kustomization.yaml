@@ -6,3 +6,4 @@ resources:
   - externalsecret-rabbitmq-broker.yaml
   - externalsecret-postgres.yaml
   - externalsecret-obot.yaml
+  - externalsecret-opensearch.yaml
