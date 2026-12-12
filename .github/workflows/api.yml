@@ -134,8 +134,18 @@ jobs:
 
       - name: Deploy manifests
         run: |
+          # The manifests read their logins from Secrets that, on the real cluster, External Secrets builds from OpenBao
+          # (deploy/kustomize/base/external-secrets-store). A throwaway kind cluster has neither, so make the same two
+          # Secrets here with random values generated for this run (not stored, not printed).
+          for s in postgres-credentials rabbitmq-credentials; do
+            kubectl -n karaoke create secret generic "$s" \
+              --from-literal=username=karaoke --from-literal=password="$(openssl rand -hex 16)"
+          done
           kubectl apply -k deploy/k8s
           kubectl -n karaoke rollout status deploy/postgres --timeout=180s
+          # rabbitmq has no readiness probe, so `rollout status` would pass even if the pod never starts (missing Secret
+          # = CreateContainerConfigError). Wait for the pod itself.
+          kubectl -n karaoke wait --for=condition=Ready pod -l app.kubernetes.io/name=rabbitmq --timeout=180s
           kubectl -n karaoke set image deploy/karaoke-api api=karaoke-api:ci
           kubectl -n karaoke rollout status deploy/karaoke-api --timeout=180s
 
