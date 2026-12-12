@@ -424,11 +424,26 @@ and shows that the negative cases are denied (a name outside `karaoke.internal`,
 The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollback of the whole step: `bao secrets disable pki`, delete policy
 `pki-issue-karaoke` and AppRole `nginx-tls`, remove `/etc/karaoke-tls`.
 
-**Next steps (not done):** install `www-servers/nginx`; a small dnsmasq.d file for the three names (the generated
-`/etc/dnsmasq.karaoke-hosts` is rewritten on every rotation, so they must not go there); the server blocks with a runtime resolver
-(`resolver 127.0.0.1;` plus a variable in `proxy_pass`, so a blue/green flip needs no reload); a renewal timer that logs in with the AppRole,
-issues, writes the certificate atomically and reloads nginx; trust the CA in the host store (and import it in Firefox, which has its own).
-Later: flip Dashboards `opensearch_security.cookie.secure` to `true` only once everybody uses the TLS name.
+**Step 2 (done 2026-12-12): nginx on the host, 127.0.0.1 only.** Installed by the system agent as a proposal that the operator approved
+(`vsys-approve`; the agent cannot run `emerge` itself). Files in git, installed by hand:
+- `deploy/nginx/nginx.conf` -> `/etc/nginx/nginx.conf` (Gentoo default kept as `nginx.conf.gentoo-default`). Three server blocks, every
+  `listen` is `127.0.0.1`, http on :80 only redirects. Upstreams are `os|dash|mq.active.karaoke.internal:<NodePort>` through
+  `resolver 127.0.0.1` + `set $up ...; proxy_pass $up;`, so the colour is looked up per request and a blue/green flip needs no reload.
+- `deploy/dnsmasq/karaoke-tls.conf` -> `/etc/dnsmasq.d/`: `dash|os|mq.karaoke.internal` -> 127.0.0.1 (not in the generated hosts file).
+- `scripts/tls_renew.py` -> `/usr/local/lib/karaoke-tls/`, run daily by `karaoke-tls-renew.timer` (`deploy/nginx/*.service|timer` ->
+  `/etc/systemd/system/`): AppRole login, issue, atomic write to `/etc/nginx/tls/` (key 600), `nginx -t`, reload. Renews at < 30 days left;
+  `--force` issues now. A failed issue leaves the old certificate in place.
+- The CA is trusted system-wide (`/usr/local/share/ca-certificates/karaoke-internal-ca.crt` + `update-ca-certificates`), so curl/python verify.
+  **Firefox has its own store**: Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import the file from
+  `curl http://127.0.0.1:8200/v1/pki/ca/pem`.
+- URLs: `https://dash.karaoke.internal/`, `https://os.karaoke.internal/`, `https://mq.karaoke.internal/`. The plain NodePorts are unchanged.
+- Rollback: `systemctl disable --now nginx karaoke-tls-renew.timer`, remove `/etc/dnsmasq.d/karaoke-tls.conf` (restart dnsmasq), restore
+  `nginx.conf.gentoo-default`, delete the CA file and run `update-ca-certificates --fresh`.
+
+**Not done:** a colour flip was not actually performed (only the per-request resolution is designed in); Dashboards
+`opensearch_security.cookie.secure` stays false until everyone uses the https name; listening on the LAN address needs a deliberate
+change + a narrow UFW rule; Postgres/AMQP stay plain (not HTTP).
+
 Known limit: a terminating proxy does not enable `securityadmin.sh` (it needs TLS on the OpenSearch node itself plus a client certificate), so
 the live "403 instead of 401" note under OpenSearch auth stays as documented.
 

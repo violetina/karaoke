@@ -1,0 +1,7 @@
+[Unit]
+Description=Renew the karaoke.internal nginx certificate from the local OpenBao PKI
+After=openbao.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/karaoke-tls/tls_renew.py
