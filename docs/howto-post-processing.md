@@ -248,7 +248,7 @@ forwarded alongside AMQP by `make mq-port-forward` / `karaoke-mq-forward.service
 | Variable | Default | Purpose |
 |---|---|---|
 | `RABBITMQ_HOST` | `localhost` | Broker host for publisher + worker. |
-| `RABBITMQ_USER` / `RABBITMQ_PASS` | `guest` / `guest` | Broker credentials. |
+| `RABBITMQ_USER` / `RABBITMQ_PASS` | *(from OpenBao)* | Broker credentials. The systemd services get them from `kv-work/karaoke/rabbitmq` via `bao-karaoke-env.service` (see [Secrets](platform-services.md#secrets-openbao)). The code still falls back to `guest` when unset, which the broker no longer accepts. |
 | `KARAOKE_ORCHESTRATOR` | `celery` | `celery` (default) publishes Celery tasks; `legacy` uses the old pika queue. |
 | `KARAOKE_CELERY_POSTPROCESS_QUEUE` | `karaoke-postprocess-celery` | Celery queue name for post-processing tasks. |
 | `CELERY_BROKER_URL` | *(derived from RabbitMQ env)* | Full Celery broker URL override. |

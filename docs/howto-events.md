@@ -54,13 +54,14 @@ RabbitMQ credentials are supplied as a secret in `argo-events`. Do not commit
 real credentials to the repo.
 
 ```bash
-kubectl --context kind-karaoke -n argo-events create secret generic rabbitmq-secret \
+# the values live in the local OpenBao (kv-work/karaoke/rabbitmq); never type them into history or the repo
+set -a; . "$XDG_RUNTIME_DIR/karaoke/secrets.env"; set +a      # rendered by bao-karaoke-env.service
+kubectl --context "$(sed -n 's/^context=//p' ~/.config/karaoke/active-cluster)" -n argo-events create secret generic rabbitmq-secret \
   --from-literal=username="$RABBITMQ_USER" \
-  --from-literal=password="$RABBITMQ_PASS"
+  --from-literal=password="$RABBITMQ_PASS" --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-For the current local dev deployment, RabbitMQ still uses the default guest
-credentials unless overridden.
+The broker no longer has a `guest` user. After changing the secret, restart the `amqp-celery-eventsource` pod.
 
 ## Apply the karaoke event hooks
 

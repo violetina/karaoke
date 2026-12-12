@@ -1,0 +1,16 @@
+[Unit]
+Description=Render the karaoke secrets from the local OpenBao into $XDG_RUNTIME_DIR/karaoke/secrets.env (tmpfs)
+Documentation=file:///home/tina/karaoke/docs/platform-services.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/home/tina/karaoke
+ExecStart=/usr/bin/python3 /home/tina/karaoke/scripts/bao_env.py
+# OpenBao may still be sealed/starting right after login: try again instead of leaving the services without a password.
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

@@ -268,6 +268,26 @@ default 6 × 5s) before reporting `DEGRADED`.
 
 ---
 
+## Secrets (OpenBao)
+
+Passwords do not live in the repo or in files on disk. They live in the **local OpenBao** (`http://127.0.0.1:8200/ui/`,
+mount `kv-work`, path `karaoke/<name>`):
+
+| Secret | Keys | Used by |
+| :--- | :--- | :--- |
+| `kv-work/karaoke/rabbitmq` | `username`, `password` | celery workers, Flower, `make kind-backup`, `switch.sh`, the argo-events `rabbitmq-secret` |
+
+How a service gets it: `bao-karaoke-env.service` (user unit, runs at login) logs in with the **`karaoke` AppRole**
+(`~/.config/karaoke/bao-role-id` and `bao-secret-id`, mode 600; policy `karaoke-secrets` = read/write
+`kv-work/data/karaoke/*` only) and writes `$XDG_RUNTIME_DIR/karaoke/secrets.env` (tmpfs, mode 600, gone on reboot). The drop-in
+`deploy/systemd/karaoke-.service.d/20-secrets.conf` loads it into every `karaoke-*` unit. Run `scripts/bao_env.py` by hand
+to re-render after changing a secret, then restart the units that use it.
+
+Add a secret: store it at `kv-work/karaoke/<name>` and add one line to `MAP` in `scripts/bao_env.py`.
+Rotate: write the new value to OpenBao, update the service that owns it (for RabbitMQ: the management API user), re-render,
+restart the units. Still on disk and to be moved next: the Postgres URL (`~/.config/environment.d/50-karaoke-db.conf`) and the
+Celery results URL (`51-karaoke-celery-results.conf`).
+
 ## 6. Verification & Health Commands
 
 Use these commands to verify that every layer of the platform is operating correctly:

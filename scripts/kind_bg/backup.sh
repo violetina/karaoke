@@ -22,9 +22,21 @@ bash "$HERE/inventory.sh" "$CTX" "$OUT"
 # 1.2 RabbitMQ definitions via the cluster NodePort (mgmt 15672 -> 30156) on the dnsmasq *.active name.
 # Nothing listens on the host's localhost:15672; the old default made this step always skip.
 RABBITMQ_MGMT="${RABBITMQ_MGMT:-http://mq.active.karaoke.internal:30156}"
+# RabbitMQ management login: from the environment (systemd gets it from OpenBao via bao-karaoke-env.service) or the
+# rendered tmpfs file. No default login. curl reads the user from a config stream, so the password is not in `ps`.
+_mq_env() {
+  [ -n "${RABBITMQ_USER:-}" ] && return 0
+  local f="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/karaoke/secrets.env"
+  [ -r "$f" ] && { set -a; . "$f"; set +a; }
+  return 0
+}
+mq_curl() {
+  _mq_env
+  curl -K <(printf 'user = "%s:%s"\n' "${RABBITMQ_USER:?RABBITMQ_USER not set (run bao_env.py)}" "${RABBITMQ_PASS:?RABBITMQ_PASS not set}") "$@"
+}
 mkdir -p "$OUT/rabbitmq"
-if curl -fsS -u guest:guest "$RABBITMQ_MGMT/api/definitions" -o "$OUT/rabbitmq/definitions.json" 2>/dev/null; then
-  curl -fsS -u guest:guest "$RABBITMQ_MGMT/api/queues" -o "$OUT/rabbitmq/queues.json" 2>/dev/null || true
+if mq_curl -fsS "$RABBITMQ_MGMT/api/definitions" -o "$OUT/rabbitmq/definitions.json" 2>/dev/null; then
+  mq_curl -fsS "$RABBITMQ_MGMT/api/queues" -o "$OUT/rabbitmq/queues.json" 2>/dev/null || true
   echo "[backup] rabbitmq definitions captured"
 else
   echo "[backup] WARN: RabbitMQ mgmt ($RABBITMQ_MGMT) unreachable; skipped"
