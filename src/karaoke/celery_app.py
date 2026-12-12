@@ -8,12 +8,15 @@ legacy pika worker cannot consume an incompatible protocol body.
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from urllib.parse import quote
 
 from celery import Celery
+from celery.signals import task_success
 
 from .config import settings
+from .logger import log
 
 POSTPROCESS_QUEUE = os.environ.get(
     "KARAOKE_CELERY_POSTPROCESS_QUEUE", "karaoke-postprocess-celery")
@@ -88,3 +91,30 @@ app.conf.update(
 
 # Import task module after app creation so decorators bind to this app.
 app.autodiscover_tasks(["karaoke"])
+
+
+#: Routing key of the flat success event below. The Argo Events EventSource binds ``task.#`` on the ``celeryev`` exchange.
+SUCCESS_EVENT_KEY = "task.succeeded"
+
+
+def success_event(task_name: str, task_id: str, now: float | None = None) -> dict:
+    """The flat event the Argo Events sensor and ``karaoke.events`` expect: name / uuid / state / timestamp.
+
+    Celery's own task events cannot feed the sensor: ``task-received``/``-started``/``-succeeded`` arrive batched in a JSON
+    array on ``task.multi`` and only ``task-received`` carries the task name, so the sensor's ``body.name`` filter never
+    matched a real succeeded task. This is the one event it was designed around.
+    """
+    return {"name": task_name, "uuid": task_id, "state": "SUCCESS", "timestamp": time.time() if now is None else now,
+            "type": "task-succeeded"}
+
+
+@task_success.connect
+def announce_success(sender=None, **_kwargs) -> None:
+    """On every successful task, publish :func:`success_event` to the ``celeryev`` exchange (best effort: a broker hiccup
+    must never fail or retry the task that just succeeded)."""
+    try:
+        event = success_event(sender.name, sender.request.id)
+        with app.producer_or_acquire() as producer:
+            producer.publish(event, exchange="celeryev", routing_key=SUCCESS_EVENT_KEY, serializer="json", retry=False)
+    except Exception:  # noqa: BLE001
+        log.debug("success event not published", exc_info=True)
