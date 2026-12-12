@@ -433,7 +433,9 @@ The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollba
 - `scripts/tls_renew.py` -> `/usr/local/lib/karaoke-tls/`, run daily by `karaoke-tls-renew.timer` (`deploy/nginx/*.service|timer` ->
   `/etc/systemd/system/`): AppRole login, issue, atomic write to `/etc/nginx/tls/` (key 600), `nginx -t`, reload. Renews at < 30 days left;
   `--force` issues now. A failed issue leaves the old certificate in place.
-- The CA is trusted system-wide (`/usr/local/share/ca-certificates/karaoke-internal-ca.crt` + `update-ca-certificates`), so curl/python verify.
+- The CA is trusted system-wide the Gentoo way ([wiki: Certificates](https://wiki.gentoo.org/wiki/Certificates)): a `.crt` file in
+  `/usr/local/share/ca-certificates/` (create the dir; no entry in `ca-certificates.conf` needed) + `update-ca-certificates`, which links it into
+  `/etc/ssl/certs` and the bundle. curl, python and openssl verify without `-k`.
   **Firefox has its own store**: Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import the file from
   `curl http://127.0.0.1:8200/v1/pki/ca/pem`.
 - URLs: `https://dash.karaoke.internal/`, `https://os.karaoke.internal/`, `https://mq.karaoke.internal/`. The plain NodePorts are unchanged.
