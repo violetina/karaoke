@@ -37,6 +37,17 @@ mq_curl() {
   _mq_env
   curl -K <(printf 'user = "%s:%s"\n' "${RABBITMQ_USER:?RABBITMQ_USER not set (run bao_env.py)}" "${RABBITMQ_PASS:?RABBITMQ_PASS not set}") "$@"
 }
+# OpenSearch logins, least privilege per step: dump + verify read as `backup` (OS_USER/OS_PASSWORD from the tmpfs backup.env, exported
+# here), the load into the new cluster runs as the service login (`karaoke_app`), and only the Dashboards repair uses `admin`.
+# The wrappers read the environment when the command RUNS, so a --dry-run never prints a password.
+_os_env() {
+  local d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/karaoke" f
+  for f in "$d/secrets.env" "$d/backup.env"; do [ -r "$f" ] && { set -a; . "$f"; set +a; }; done
+  return 0
+}
+_os_env
+as_app() { OS_USER="${OPENSEARCH_USER:?OPENSEARCH_USER not set (run bao_env.py)}" OS_PASSWORD="${OPENSEARCH_PASSWORD:?OPENSEARCH_PASSWORD not set}" "$@"; }
+as_admin() { OS_USER=admin OS_PASSWORD="$(python3 "$HERE/../os_login.py" admin)" "$@"; }
 # dashboard/webtui are included: the dashboard's POST /api/follow (and the TUI's
 # follow key) can restart karaoke-queue-follow mid-sync and cause count drift.
 WRITERS="karaoke-celery-worker karaoke-celery-clap karaoke-celery-sync karaoke-relay karaoke-queue-follow karaoke-dashboard karaoke-webtui"
@@ -47,7 +58,7 @@ run() { if [ "$DRY" = 1 ]; then echo "  + $*"; else eval "$*"; fi; }
 
 # The logical dump/load does not preserve aliases or dashboard time ranges.
 repair_dashboards() {
-  "$REPO/.venv/bin/python" "$HERE/repair_dashboards.py" \
+  as_admin "$REPO/.venv/bin/python" "$HERE/repair_dashboards.py" \
     --source "$1" --target "$2" --context "$3"
 }
 
@@ -83,7 +94,7 @@ fi
 if [ "$NOSYNC" = 0 ]; then
   say "3. final sync $FROM -> $TO (OpenSearch + Postgres)"
   run "\"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" dump --url $(os_url "$FROM") --out /tmp/switch-os-$TO --include 'karaoke-*' 'tracks*'"
-  run "\"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" load --url $(os_url "$TO") --in /tmp/switch-os-$TO --recreate"
+  run "as_app \"$REPO/.venv/bin/python\" \"$HERE/os_dump.py\" load --url $(os_url "$TO") --in /tmp/switch-os-$TO --recreate"
   if [ "$DRY" = 0 ]; then
     repair_dashboards "$(os_url "$FROM")" "$(os_url "$TO")" "$TO_CTX"
   else

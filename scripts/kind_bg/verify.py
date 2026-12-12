@@ -14,12 +14,16 @@ import datetime as dt
 import json
 import sys
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))   # works from a checkout, not only an installed package
+from karaoke.osclient import auth_header  # noqa: E402
 
 INDEX_PREFIXES = ("karaoke-", "tracks")
 
 
 def _get(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=30) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=auth_header()), timeout=30) as r:
         return json.load(r)
 
 
@@ -48,7 +52,7 @@ def mapping(os_url: str, idx: str) -> dict:
 def top_ids(os_url: str, idx: str, n: int = 10) -> list[str]:
     body = json.dumps({"size": n, "sort": ["_id"], "_source": False}).encode()
     req = urllib.request.Request(f"{os_url}/{idx}/_search", data=body,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", **auth_header()})
     with urllib.request.urlopen(req, timeout=30) as r:
         hits = json.load(r)["hits"]["hits"]
     return [h["_id"] for h in hits]

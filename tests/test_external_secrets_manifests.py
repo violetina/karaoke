@@ -124,6 +124,14 @@ class OpenSearchAuthTests(unittest.TestCase):
         self.assertEqual(trig["basicAuth"]["username"], {"name": "opensearch-sensor", "key": "username"})
         self.assertEqual(trig["basicAuth"]["password"], {"name": "opensearch-sensor", "key": "password"})
 
+    def test_backup_role_can_read_metadata_but_never_write(self):
+        roles = yaml.safe_load(self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]["roles.yml"])
+        actions = [a for ip in roles["backup"]["index_permissions"] for a in ip["allowed_actions"]]
+        for needed in ("read", "indices:admin/mappings/get", "indices:admin/aliases/get"):
+            self.assertIn(needed, actions)
+        for write in ("crud", "write", "create_index", "delete", "manage", "indices_all", "*"):
+            self.assertNotIn(write, actions)
+
     def test_no_secret_value_in_git(self):
         txt = (K / "base/external-secrets-store/externalsecret-opensearch.yaml").read_text()
         self.assertNotRegex(txt, r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{20,}"); self.assertNotIn("BEGIN", txt)

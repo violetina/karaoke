@@ -366,6 +366,11 @@ bcrypt hash) per client. The cluster gets them through the three ExternalSecrets
 nothing breaks while clients move. (2) Each client switches to its own login. (3) Anonymous is switched off and the role removed:
 `config.yml` -> `anonymous_auth_enabled: false`, applied with `securityadmin.sh` (the security index is created from the files only on
 the first start; editing the Secret afterwards changes nothing in a running cluster).
+**Changing a role on a live cluster:** edit it in `externalsecret-opensearch.yaml` (so a fresh install matches) and push it to the running cluster
+with the security REST API as `admin` (`PUT /_plugins/_security/api/roles/<role>`; roles are updatable because `all_access` may use the
+REST API). Only `config.yml` (the anonymous switch) needs `securityadmin.sh`. Example: the `backup` role needed the read-only metadata
+actions (`indices:admin/mappings/get`, `.../aliases/get`) and the scroll actions before `os_dump` could run, which only a run against the real
+cluster showed.
 Prove any phase against any URL: `python3 scripts/os_auth_check.py --url <url> --anonymous yes|no` (reads the logins from OpenBao,
 writes only to its own throw-away `*-authcheck` indices, never to a karaoke index).
 
@@ -376,6 +381,12 @@ writes only to its own throw-away `*-authcheck` indices, never to a karaoke inde
   (`sensor`) via the trigger's `basicAuth`.
 - Backups/ops scripts: the read-everything `backup` login goes to its **own** tmpfs file `$XDG_RUNTIME_DIR/karaoke/backup.env`
   (`OS_USER`/`OS_PASSWORD`) that no service loads, so a service never holds a credential that can read the A2A logs.
+- Backup/ops scripts (phase 2b): `kind_bg/backup.sh` sources `backup.env` itself; `os_dump`, `verify`, `vector_backup`, `bench_artist_retrieval`,
+  `backfill_clap_vectors`, `repair_dashboards` and the health check send the login through `karaoke.osclient.auth()` /
+  `auth_header()` (an explicit `OS_USER`/`OS_PASSWORD` wins over the service login). `kind_bg/switch.sh` uses one role per step:
+  dump + verify = `backup` (read-only), the load into the new cluster = `karaoke_app` (`as_app`), and only the Dashboards alias
+  repair = `admin` (`as_admin`, password fetched by `scripts/os_login.py` at run time; admin is in no env file). A `--dry-run`
+  never prints a password. A wrong or missing login makes the dump fail loudly (HTTP 401) once anonymous access is closed.
 - The fleet (agent-fleet): `/etc/agent-fleet/opensearch-a2a_writer.env` (root, 600, only that role's login), written by `scripts/fleet-os-creds`.
 
 Choices and known limits, so nothing is a surprise:

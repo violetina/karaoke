@@ -46,6 +46,11 @@ fi
 # karaoke units by deploy/systemd/karaoke-.service.d) > the NodePort via the dnsmasq *.active name. Nothing listens
 # on the host's localhost:9200, so the old default made set -e abort the whole backup here.
 OS_URL="${OS_URL:-${OPENSEARCH_URL:-http://os.active.karaoke.internal:30920}}"
+# The dump logs in as the read-everything `backup` role: OS_USER/OS_PASSWORD from the tmpfs file bao_env.py renders (no service loads
+# it). While OpenSearch still allows anonymous access a missing file only warns; once it is closed the dump fails with HTTP 401.
+BACKUP_ENV="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/karaoke/backup.env"
+if [ -r "$BACKUP_ENV" ]; then set -a; . "$BACKUP_ENV"; set +a
+else echo "[backup] WARN: no backup login ($BACKUP_ENV): run bao_env.py; the OpenSearch dump only works while anonymous access is allowed"; fi
 echo "[backup] OpenSearch dump from $OS_URL"
 "$REPO/.venv/bin/python" "$HERE/os_dump.py" dump --url "$OS_URL" --out "$OUT/opensearch" \
   --include "karaoke-*" "tracks*" ".kibana_1"

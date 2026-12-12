@@ -135,7 +135,9 @@ def load(client: Any, src: Path, indices: list[str] | None, recreate: bool) -> i
 
 def make_client(url: str) -> Any:
     from opensearchpy import OpenSearch
-    return OpenSearch(hosts=[url], http_compress=True, timeout=120, max_retries=3, retry_on_timeout=True)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))   # works from a checkout, not only an installed package
+    from karaoke.osclient import auth        # backup login (OS_USER/OS_PASSWORD) if sourced, else the service login
+    return OpenSearch(hosts=[url], http_auth=auth(), http_compress=True, timeout=120, max_retries=3, retry_on_timeout=True)
 
 
 def main(argv: list[str] | None = None) -> int:

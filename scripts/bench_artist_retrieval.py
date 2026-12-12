@@ -47,10 +47,12 @@ def _request(url: str, method: str, path: str, body: Any = None,
     import urllib.error
     import urllib.request
 
+    from karaoke.osclient import auth_header
+
     data = raw.encode() if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(
         f"{url.rstrip('/')}{path}", data=data, method=method,
-        headers={"Content-Type": "application/x-ndjson" if raw is not None else "application/json"},
+        headers={"Content-Type": "application/x-ndjson" if raw is not None else "application/json", **auth_header()},
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
