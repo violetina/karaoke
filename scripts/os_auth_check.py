@@ -55,8 +55,12 @@ def main() -> int:
     OK, DENIED = {200, 201}, {403}
 
     print("anonymous")
-    check("anonymous GET /", req(u, "GET", "/", None, None), OK if a.anonymous == "yes" else {401})
-    check("anonymous GET /_cat/indices", req(u, "GET", "/_cat/indices", None, None), OK if a.anonymous == "yes" else {401})
+    # closed = denied: 401 when anonymous auth is disabled in config.yml (fresh install), 403 when it is enabled but the
+    # anonymous user has no role (the live cluster after the transition role was removed)
+    closed = {401, 403}
+    check("anonymous GET /", req(u, "GET", "/", None, None), OK if a.anonymous == "yes" else closed)
+    check("anonymous GET /_cat/indices", req(u, "GET", "/_cat/indices", None, None), OK if a.anonymous == "yes" else closed)
+    check("anonymous write is denied", req(u, "POST", "/a2a-fleet-authcheck/_doc", None, None, {"x": 1}), {200, 201} if a.anonymous == "yes" else closed)
     print("credentials")
     check("wrong password is refused", req(u, "GET", "/", "admin", "not-the-password"), {401})
     for name in ("admin", "kibanaserver", "karaoke_app", "a2a_writer", "a2a_reader", "backup", "sensor"):

@@ -99,12 +99,14 @@ class OpenSearchAuthTests(unittest.TestCase):
         pats = [p for ip in roles["a2a_writer"]["index_permissions"] for p in ip["index_patterns"]]
         self.assertEqual(sorted(pats), ["a2a-fleet-*", "watch-fleet-*"])
 
-    def test_anonymous_transition_is_a_temporary_role_on_the_real_anonymous_backend_role(self):
+    def test_no_anonymous_access_is_configured(self):
         data = self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]
-        m = yaml.safe_load(data["roles_mapping.yml"])["anon_transition"]
-        self.assertEqual(m["backend_roles"], ["opendistro_security_anonymous_backendrole"])
-        self.assertIn("TEMPORARY", yaml.safe_load(data["roles.yml"])["anon_transition"]["description"])
-
+        cfg = yaml.safe_load(data["config.yml"])
+        self.assertFalse(cfg["config"]["dynamic"]["http"]["anonymous_auth_enabled"])
+        self.assertNotIn("anon_transition", yaml.safe_load(data["roles.yml"]))
+        mapping = yaml.safe_load(data["roles_mapping.yml"])
+        self.assertNotIn("anon_transition", mapping)
+        self.assertFalse([k for k, v in mapping.items() if "opendistro_security_anonymous_backendrole" in (v.get("backend_roles") or [])])
 
     def test_clients_have_their_own_secret_and_role_in_the_right_namespace(self):
         for name, ns, user, key in (("opensearch-credentials", "karaoke", "karaoke_app", "karaoke_app"),
