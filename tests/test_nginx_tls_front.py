@@ -15,7 +15,8 @@ class NginxFrontTests(unittest.TestCase):
     def test_upstream_is_resolved_per_request_so_a_flip_needs_no_reload(self):
         self.assertIn("resolver 127.0.0.1", CONF)
         self.assertEqual(len(re.findall(r"set \$\w+\s+http://\w+\.active\.karaoke\.internal:\d+;", CONF)), 4)
-        self.assertNotRegex(CONF, r"proxy_pass\s+http://")      # always a variable, never resolved once at start
+        # always a variable (never resolved once at start); the only literal upstream is the fixed loopback flight-control app
+        self.assertEqual(re.findall(r"proxy_pass\s+(http://[^;]+);", CONF), ["http://127.0.0.1:8910/"])
 
     def test_only_the_three_names_and_no_key_material_in_git(self):
         self.assertEqual(sorted(re.findall(r"server_name (\S+);", CONF)), ["app.karaoke.internal", "dash.karaoke.internal", "mq.karaoke.internal", "os.karaoke.internal"])
@@ -55,3 +56,16 @@ class DocsSitesTests(unittest.TestCase):
         self.assertRegex(cfg, r"(?m)^    - fleet-wiki\b"); self.assertRegex(cfg, r"(?m)^    - outbox\b")
         for s in ("karaoke", "violetina"):
             self.assertIn(f"baseUrl: app.karaoke.internal/docs-{s}", (ROOT / f"deploy/docs-sites/{s}/quartz.config.yaml").read_text())
+
+
+class VaultRedirectTests(unittest.TestCase):
+    def test_vault_is_a_redirect_to_the_loopback_ui_and_never_a_proxy(self):
+        self.assertIn("location ~ ^/vault(/.*)?$ { return 302 http://127.0.0.1:8200/ui/; }", CONF)
+        self.assertNotIn("8200;", CONF.replace("http://127.0.0.1:8200/ui/;", ""))   # no set/proxy_pass towards the OpenBao API
+
+
+class FlightControlTests(unittest.TestCase):
+    def test_flight_control_is_behind_the_same_login_as_the_personal_wiki(self):
+        a = CONF.index("location /flight-control/ {"); b = CONF[a:CONF.index("}", a)]
+        self.assertIn("auth_basic_user_file /etc/nginx/htpasswd-docs-violetina;", b)
+        self.assertIn("proxy_pass http://127.0.0.1:8910/;", b)
