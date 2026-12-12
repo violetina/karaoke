@@ -369,6 +369,15 @@ the first start; editing the Secret afterwards changes nothing in a running clus
 Prove any phase against any URL: `python3 scripts/os_auth_check.py --url <url> --anonymous yes|no` (reads the logins from OpenBao,
 writes only to its own throw-away `*-authcheck` indices, never to a karaoke index).
 
+**Who logs in how (phase 2).**
+- Host services (relay, ctrl-api, dashboard API, ...): `OPENSEARCH_USER`/`OPENSEARCH_PASSWORD` (`karaoke_app`) are rendered into
+  `$XDG_RUNTIME_DIR/karaoke/secrets.env` by `scripts/bao_env.py`; the URL stays plain (`10-endpoints.conf`), so no password sits in a URL or in `ps`.
+- The in-cluster API pod: Secret `opensearch-credentials` (ExternalSecret, `karaoke_app`). The argo-events sensor: Secret `opensearch-sensor`
+  (`sensor`) via the trigger's `basicAuth`.
+- Backups/ops scripts: the read-everything `backup` login goes to its **own** tmpfs file `$XDG_RUNTIME_DIR/karaoke/backup.env`
+  (`OS_USER`/`OS_PASSWORD`) that no service loads, so a service never holds a credential that can read the A2A logs.
+- The fleet (agent-fleet): `/etc/agent-fleet/opensearch-a2a_writer.env` (root, 600, only that role's login), written by `scripts/fleet-os-creds`.
+
 Choices and known limits, so nothing is a surprise:
 - **Plain HTTP with basic auth** for now: port-forwards and NodePorts stay as they are. **TODO: terminate TLS at the gateway or ingress**
   (the same follow-up as TLS on the OpenBao listener); until then the passwords cross the docker bridge in clear text.

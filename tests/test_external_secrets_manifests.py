@@ -105,6 +105,25 @@ class OpenSearchAuthTests(unittest.TestCase):
         self.assertEqual(m["backend_roles"], ["opendistro_security_anonymous_backendrole"])
         self.assertIn("TEMPORARY", yaml.safe_load(data["roles.yml"])["anon_transition"]["description"])
 
+
+    def test_clients_have_their_own_secret_and_role_in_the_right_namespace(self):
+        for name, ns, user, key in (("opensearch-credentials", "karaoke", "karaoke_app", "karaoke_app"),
+                                    ("opensearch-sensor", "argo-events", "sensor", "sensor")):
+            es = self.es[name]
+            self.assertEqual(es["metadata"]["namespace"], ns)
+            d = es["spec"]["target"]["template"]["data"]
+            self.assertEqual((d["username"], d["password"]), (user, "{{ ." + key + " }}"))
+
+    def test_api_pod_and_sensor_read_those_secrets(self):
+        dep = [d for d in load("deploy/k8s/deployment.yaml") if d and d["kind"] == "Deployment"][0]
+        env = {e["name"]: e for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+        self.assertEqual(env["OPENSEARCH_USER"]["valueFrom"]["secretKeyRef"], {"name": "opensearch-credentials", "key": "username"})
+        self.assertEqual(env["OPENSEARCH_PASSWORD"]["valueFrom"]["secretKeyRef"], {"name": "opensearch-credentials", "key": "password"})
+        sensor = load("deploy/k8s/argo-events/celery-postprocess-sensor.yaml")[0]
+        trig = [t for t in sensor["spec"]["triggers"] if "opensearch" in t["template"]["http"]["url"]][0]["template"]["http"]
+        self.assertEqual(trig["basicAuth"]["username"], {"name": "opensearch-sensor", "key": "username"})
+        self.assertEqual(trig["basicAuth"]["password"], {"name": "opensearch-sensor", "key": "password"})
+
     def test_no_secret_value_in_git(self):
         txt = (K / "base/external-secrets-store/externalsecret-opensearch.yaml").read_text()
         self.assertNotRegex(txt, r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{20,}"); self.assertNotIn("BEGIN", txt)

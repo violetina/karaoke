@@ -37,6 +37,17 @@ spec:
               value: /data
             - name: OPENSEARCH_URL
               value: http://opensearch-cluster-master.default.svc.cluster.local:9200
+            # own OpenSearch login (role karaoke_app) from Secret opensearch-credentials (ExternalSecret <- OpenBao)
+            - name: OPENSEARCH_USER
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-credentials
+                  key: username
+            - name: OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-credentials
+                  key: password
             # localcache reads this directly; without it the pool falls back to
             # localhost, which inside the pod is the pod itself.
             # The password comes from Secret postgres-credentials (ExternalSecret <- OpenBao); $(PG_PASSWORD) is expanded by
