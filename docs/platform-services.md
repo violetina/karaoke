@@ -134,7 +134,7 @@ Every live service, its bound address, health check, and authentication details:
 | **Control API** | `http://127.0.0.1:8765` | HTTP / REST | Host (`systemd`) | Playback control, active play sessions, worker scaling, logs |
 | **Library API** | `http://127.0.0.1:8000` | HTTP / REST | Host (`systemd`) | Fast read-only track queries, lyrics search, and stats |
 | **Flower Dashboard** | [http://127.0.0.1:5555](http://127.0.0.1:5555) | HTTP / Web UI | Host (`systemd`) | Live Celery worker inspection, task rates, args, runtime graphs |
-| **RabbitMQ Mgmt** | [http://127.0.0.1:15672](http://127.0.0.1:15672) | HTTP / Web UI | Host / K8s tunnel | RabbitMQ web interface (`guest` / `guest`) |
+| **RabbitMQ Mgmt** | [http://127.0.0.1:15672](http://127.0.0.1:15672) | HTTP / Web UI | Host / K8s tunnel | RabbitMQ web interface (login `karaoke`; password in OpenBao `kv-work/karaoke/rabbitmq`, no `guest` user) |
 | **RabbitMQ AMQP** | `amqp://127.0.0.1:5672` | AMQP 0-9-1 | Host / K8s tunnel | Core broker connection for Celery worker & publisher |
 | **OpenSearch REST** | `http://127.0.0.1:9200` | HTTP / REST | K8s (`default`) | Vector search indexes (`tracks`, `tracks-lines`, `tracks-notes`, `karaoke-artists`) |
 | **OpenSearch Dashboards** | [http://127.0.0.1:5601](http://127.0.0.1:5601) | HTTP / Web UI | Host / K8s tunnel | Artists Overview, Lyrics & Library Coverage, and Lyric Lines Search dashboards (`karaoke-dashboards-forward.service`, localhost-only, no auth) |
@@ -305,6 +305,16 @@ gateway, plain HTTP, reachable only from that bridge) next to `127.0.0.1:8200`. 
 `sudo ufw delete allow from 172.30.0.0/24 to 172.30.0.1 port 8200 proto tcp`). A restart of
 OpenBao seals it (Shamir, no auto-unseal): unseal it, then `systemctl --user restart bao-karaoke-env.service`.
 Not TLS yet: before this carries work secrets, put TLS on that listener.
+
+**Fresh install order** (the broker's login now comes from OpenBao, so it needs the secrets chain): (1) OpenBao unsealed with
+the listener and the UFW rule above, `make eso-bootstrap`; (2) sync `karaoke-green` (creates the `karaoke` namespace; the
+RabbitMQ pod waits in `CreateContainerConfigError` until its Secret exists) and `argo-events-green`; (3) sync
+`external-secrets-green`, then `external-secrets-store-green` (it creates `ExternalSecret`s in `karaoke` and `argo-events`);
+(4) the RabbitMQ pod starts by itself once `rabbitmq-credentials` exists. The broker has **no volume**: on every pod start its
+only user is re-created from that Secret (OpenBao `kv-work/karaoke/rabbitmq`), which is why it must not be a literal in git.
+
+Postgres runs with `max_connections=200` (default 100 was exhausted by the pools of the host services) and a 2 Gi limit
+(`deploy/k8s/postgres.yaml`). Check: `kubectl -n karaoke exec deploy/postgres -- psql -U karaoke -d postgres -c 'show max_connections'`.
 
 Add a secret for the host services: store it at `kv-work/karaoke/<name>` and add one line to `MAP` in `scripts/bao_env.py`.
 Rotate: write the new value to OpenBao, update the service that owns it (for RabbitMQ: the management API user), re-render,

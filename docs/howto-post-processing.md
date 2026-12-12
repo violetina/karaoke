@@ -124,7 +124,7 @@ recreate, which would destroy OpenSearch), so we port-forward instead:
 ```bash
 make mq-port-forward     # localhost:5672 (AMQP) + 15672 (management UI)
 ```
-Leave this running. Management UI: http://localhost:15672 (guest/guest).
+Leave this running. Management UI: http://mq.active.karaoke.internal:30156/ (login `karaoke`, password in OpenBao `kv-work/karaoke/rabbitmq`; there is no `guest` user).
 
 ### 3. Run the worker
 ```bash
