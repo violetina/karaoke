@@ -134,10 +134,10 @@ jobs:
 
       - name: Deploy manifests
         run: |
-          # The manifests read their logins from Secrets that, on the real cluster, External Secrets builds from OpenBao
+          # The manifests read their logins from Secrets (postgres, rabbitmq, opensearch) that, on the real cluster, External Secrets builds from OpenBao
           # (deploy/kustomize/base/external-secrets-store). A throwaway kind cluster has neither, so make the same two
           # Secrets here with random values generated for this run (not stored, not printed).
-          for s in postgres-credentials rabbitmq-credentials; do
+          for s in postgres-credentials rabbitmq-credentials opensearch-credentials; do
             kubectl -n karaoke create secret generic "$s" \
               --from-literal=username=karaoke --from-literal=password="$(openssl rand -hex 16)"
           done
