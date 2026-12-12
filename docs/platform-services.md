@@ -299,7 +299,10 @@ namespace to the store's `conditions`, add an `ExternalSecret` with `secretStore
 
 **OpenBao listener.** `/etc/openbao/openbao.hcl` has a second `listener "tcp"` on `172.30.0.1:8200` (docker bridge `karaoke-net`
 gateway, plain HTTP, reachable only from that bridge) next to `127.0.0.1:8200`. A drop-in for `openbao.service`
-(`Restart=on-failure`, `RestartSec=10`, no start limit) makes it retry until docker has created the bridge at boot. A restart of
+(`Restart=on-failure`, `RestartSec=10`, no start limit) makes it retry until docker has created the bridge at boot. The host firewall (UFW, INPUT policy DROP) needs one rule or pods get no answer:
+`sudo ufw allow from 172.30.0.0/24 to 172.30.0.1 port 8200 proto tcp comment 'karaoke kind -> local OpenBao (ESO)'`
+(only the karaoke bridge subnet, only that address and port; the Smith network and the LAN stay blocked; undo with
+`sudo ufw delete allow from 172.30.0.0/24 to 172.30.0.1 port 8200 proto tcp`). A restart of
 OpenBao seals it (Shamir, no auto-unseal): unseal it, then `systemctl --user restart bao-karaoke-env.service`.
 Not TLS yet: before this carries work secrets, put TLS on that listener.
 
