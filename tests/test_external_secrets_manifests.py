@@ -23,7 +23,7 @@ class StoreTests(unittest.TestCase):
 
     def test_scoped_to_listed_namespaces_unlike_the_unscoped_platform_store(self):
         conds = self.store["spec"]["conditions"]
-        self.assertEqual(conds, [{"namespaces": ["argo-events", "karaoke"]}])
+        self.assertEqual(conds, [{"namespaces": ["argo-events", "karaoke", "obot"]}])
 
     def test_approle_credentials_are_references_not_values(self):
         a = self.store["spec"]["provider"]["vault"]["auth"]["appRole"]

@@ -39,8 +39,20 @@ spec:
               value: http://opensearch-cluster-master.default.svc.cluster.local:9200
             # localcache reads this directly; without it the pool falls back to
             # localhost, which inside the pod is the pod itself.
+            # The password comes from Secret postgres-credentials (ExternalSecret <- OpenBao); $(PG_PASSWORD) is expanded by
+            # Kubernetes from the env var defined just above it (it must stay above this entry).
+            - name: PG_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: username
+            - name: PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: password
             - name: KARAOKE_PG_URL
-              value: postgresql://karaoke:karaoke@postgres.karaoke.svc.cluster.local:5432/karaoke
+              value: postgresql://$(PG_USER):$(PG_PASSWORD)@postgres.karaoke.svc.cluster.local:5432/karaoke
           volumeMounts:
             - name: data
               mountPath: /data

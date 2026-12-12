@@ -22,11 +22,17 @@ class FakeBao(http.server.BaseHTTPRequestHandler):
             return self._send(200, {"auth": {"client_token": "T"}})
         self._send(403, {"errors": ["denied"]})
 
+    others = {"postgres": {"username": "karaoke", "password": "p/w:@?#x"},          # reserved URL characters on purpose
+              "ai-providers": {"gemini_api_key": "gk-1", "openai_api_key": "ok-2"}}
+
     def do_GET(self):
         if self.headers.get("X-Vault-Token") != "T":
             return self._send(403, {"errors": ["denied"]})
+        name = self.path.rsplit("/", 1)[-1]
         if self.path == "/v1/kv-work/data/karaoke/rabbitmq":
             return self._send(200, {"data": {"data": self.secret}})
+        if self.path.startswith("/v1/kv-work/data/karaoke/") and name in self.others:
+            return self._send(200, {"data": {"data": self.others[name]}})
         self._send(404, {})
 
     def log_message(self, *a):
@@ -52,8 +58,13 @@ class RenderTests(unittest.TestCase):
 
     def test_writes_env_file_mode_600_and_returns_only_names(self):
         names = bao_env.render(self.addr, self.tmp, self.out)
-        self.assertEqual(names, ["RABBITMQ_USER", "RABBITMQ_PASS"])
-        self.assertEqual(self.out.read_text(), f'RABBITMQ_USER="karaoke"\nRABBITMQ_PASS="{PW}"\n')
+        self.assertEqual(names, ["RABBITMQ_USER", "RABBITMQ_PASS", "GEMINI_API_KEY", "OPENAI_API_KEY", "KARAOKE_PG_URL", "CELERY_RESULT_BACKEND"])
+        env = dict(l.split("=", 1) for l in self.out.read_text().splitlines())
+        self.assertEqual(env["RABBITMQ_USER"], '"karaoke"'); self.assertEqual(env["RABBITMQ_PASS"], f'"{PW}"')
+        self.assertEqual((env["GEMINI_API_KEY"], env["OPENAI_API_KEY"]), ('"gk-1"', '"ok-2"'))
+        # templates: password URL-quoted, host from the script, database per variable
+        self.assertEqual(env["KARAOKE_PG_URL"], '"postgresql://karaoke:p%2Fw%3A%40%3F%23x@active.karaoke.internal:30432/karaoke"')
+        self.assertEqual(env["CELERY_RESULT_BACKEND"], '"db+postgresql+psycopg://karaoke:p%2Fw%3A%40%3F%23x@active.karaoke.internal:30432/celery_results"')
         self.assertEqual(stat.S_IMODE(self.out.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.out.parent.stat().st_mode), 0o700)
         self.assertFalse(list(self.out.parent.glob("*.tmp")))
