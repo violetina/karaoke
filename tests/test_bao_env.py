@@ -23,7 +23,9 @@ class FakeBao(http.server.BaseHTTPRequestHandler):
         self._send(403, {"errors": ["denied"]})
 
     others = {"postgres": {"username": "karaoke", "password": "p/w:@?#x"},          # reserved URL characters on purpose
-              "ai-providers": {"gemini_api_key": "gk-1", "openai_api_key": "ok-2"}}
+              "ai-providers": {"gemini_api_key": "gk-1", "openai_api_key": "ok-2"},
+              "opensearch": {"karaoke_app": "os-app-pw", "backup": "os-backup-pw", "admin": "os-admin-pw",
+                             "node.pem": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}}
 
     def do_GET(self):
         if self.headers.get("X-Vault-Token") != "T":
@@ -58,16 +60,31 @@ class RenderTests(unittest.TestCase):
 
     def test_writes_env_file_mode_600_and_returns_only_names(self):
         names = bao_env.render(self.addr, self.tmp, self.out)
-        self.assertEqual(names, ["RABBITMQ_USER", "RABBITMQ_PASS", "GEMINI_API_KEY", "OPENAI_API_KEY", "KARAOKE_PG_URL", "CELERY_RESULT_BACKEND"])
+        self.assertEqual(names, ["RABBITMQ_USER", "RABBITMQ_PASS", "GEMINI_API_KEY", "OPENAI_API_KEY", "OPENSEARCH_PASSWORD", "OPENSEARCH_USER",
+                                 "KARAOKE_PG_URL", "CELERY_RESULT_BACKEND"])
         env = dict(l.split("=", 1) for l in self.out.read_text().splitlines())
         self.assertEqual(env["RABBITMQ_USER"], '"karaoke"'); self.assertEqual(env["RABBITMQ_PASS"], f'"{PW}"')
         self.assertEqual((env["GEMINI_API_KEY"], env["OPENAI_API_KEY"]), ('"gk-1"', '"ok-2"'))
         # templates: password URL-quoted, host from the script, database per variable
         self.assertEqual(env["KARAOKE_PG_URL"], '"postgresql://karaoke:p%2Fw%3A%40%3F%23x@active.karaoke.internal:30432/karaoke"')
         self.assertEqual(env["CELERY_RESULT_BACKEND"], '"db+postgresql+psycopg://karaoke:p%2Fw%3A%40%3F%23x@active.karaoke.internal:30432/celery_results"')
+        self.assertEqual((env["OPENSEARCH_USER"], env["OPENSEARCH_PASSWORD"]), ('"karaoke_app"', '"os-app-pw"'))
         self.assertEqual(stat.S_IMODE(self.out.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.out.parent.stat().st_mode), 0o700)
         self.assertFalse(list(self.out.parent.glob("*.tmp")))
+
+    def test_services_file_never_holds_the_admin_or_backup_login_or_the_certs(self):
+        bao_env.render(self.addr, self.tmp, self.out)
+        text = self.out.read_text()
+        for secret in ("os-admin-pw", "os-backup-pw", "BEGIN CERTIFICATE"):
+            self.assertNotIn(secret, text)
+
+    def test_backup_login_goes_to_its_own_file_that_no_service_loads(self):
+        names = bao_env.render(self.addr, self.tmp, self.out.with_name(bao_env.BACKUP_FILE), bao_env.BACKUP_MAP, {}, bao_env.BACKUP_CONSTANTS)
+        self.assertEqual(names, ["OS_PASSWORD", "OS_USER"])
+        env = dict(l.split("=", 1) for l in self.out.with_name("backup.env").read_text().splitlines())
+        self.assertEqual((env["OS_USER"], env["OS_PASSWORD"]), ('"backup"', '"os-backup-pw"'))
+        self.assertNotIn("backup.env", (ROOT / "deploy/systemd/karaoke-.service.d/20-secrets.conf").read_text())
 
     def test_failed_login_leaves_the_existing_file_untouched(self):
         bao_env.render(self.addr, self.tmp, self.out); before = self.out.read_text()

@@ -26,7 +26,15 @@ import urllib.request
 MAP: dict[str, dict[str, str]] = {
     "rabbitmq": {"username": "RABBITMQ_USER", "password": "RABBITMQ_PASS"},
     "ai-providers": {"gemini_api_key": "GEMINI_API_KEY", "openai_api_key": "OPENAI_API_KEY"},
+    "opensearch": {"karaoke_app": "OPENSEARCH_PASSWORD"},     # the services' own OpenSearch login (role karaoke_app)
 }
+# Fixed (non-secret) values written next to the secrets. The OpenSearch URL itself stays plain: deploy/systemd/.../10-endpoints.conf.
+CONSTANTS: dict[str, str] = {"OPENSEARCH_USER": "karaoke_app"}
+# The read-everything `backup` login goes in a SEPARATE tmpfs file that no service loads (only the backup/ops scripts source it),
+# so a service never holds a credential that can read the A2A logs.
+BACKUP_FILE = "backup.env"
+BACKUP_MAP: dict[str, dict[str, str]] = {"opensearch": {"backup": "OS_PASSWORD"}}
+BACKUP_CONSTANTS: dict[str, str] = {"OS_USER": "backup"}
 # kv-work/karaoke/<name>  ->  {environment variable: template over that secret's keys}. Values are URL-quoted, so a
 # password with reserved characters stays a valid URL. Hosts are not secret: they live here, not in OpenBao.
 PG_HOST = "active.karaoke.internal:30432"          # the in-cluster Postgres NodePort, follows the blue/green rotation
@@ -49,7 +57,8 @@ def _call(addr: str, method: str, path: str, token: str | None = None, body: dic
         return json.loads(r.read() or b"{}")
 
 
-def render(addr: str, bao_dir: pathlib.Path, out: pathlib.Path) -> list[str]:
+def render(addr: str, bao_dir: pathlib.Path, out: pathlib.Path, mapping: dict | None = None, templates: dict | None = None,
+           constants: dict | None = None) -> list[str]:
     """Log in, read every secret in MAP, write `out` atomically with mode 600. Returns the variable NAMES written.
     Raises on any failure and leaves an existing `out` untouched (a half-rendered file would break every service)."""
     role_id = (bao_dir / "bao-role-id").read_text().strip()
@@ -72,10 +81,15 @@ def render(addr: str, bao_dir: pathlib.Path, out: pathlib.Path) -> list[str]:
             raise ValueError(f"{MOUNT}/karaoke/{name}:{key} contains a newline or quote; not representable in an EnvironmentFile")
         return value
 
-    for name, keys in MAP.items():
+    mapping = MAP if mapping is None else mapping
+    templates = TEMPLATES if templates is None else templates
+    constants = CONSTANTS if constants is None else constants
+    for name, keys in mapping.items():
         for key, var in keys.items():
             lines.append(f'{var}="{check(name, key)}"')
-    for name, variables in TEMPLATES.items():
+    for var, value in constants.items():
+        lines.append(f'{var}="{value}"')
+    for name, variables in templates.items():
         quoted = {k: urllib.parse.quote(check(name, k), safe="") for k in secret(name)}
         for var, template in variables.items():
             used = [k for k in quoted if "{" + k + "}" in template]
@@ -99,6 +113,7 @@ def main() -> int:
     out = pathlib.Path(os.environ.get("KARAOKE_SECRETS_ENV", f"{runtime}/karaoke/secrets.env"))
     try:
         names = render(addr, bao_dir, out)
+        render(addr, bao_dir, out.with_name(BACKUP_FILE), BACKUP_MAP, {}, BACKUP_CONSTANTS)
     except (OSError, ValueError, KeyError, urllib.error.URLError) as e:
         print(f"bao_env: FAILED ({type(e).__name__}: {e}); existing env file left untouched", file=sys.stderr)
         return 1

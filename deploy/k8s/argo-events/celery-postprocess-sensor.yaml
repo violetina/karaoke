@@ -35,6 +35,14 @@ spec:
           method: POST
           headers:
             Content-Type: application/json
+          # login role `sensor` (writes karaoke-events only); Secret from the ExternalSecret opensearch-sensor
+          basicAuth:
+            username:
+              name: opensearch-sensor
+              key: username
+            password:
+              name: opensearch-sensor
+              key: password
           payload:
             - src:
                 dependencyName: celery-task-event

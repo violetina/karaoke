@@ -1,6 +1,7 @@
 """OpenSearch client + index bootstrap for karaoke-000."""
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from opensearchpy import OpenSearch
@@ -8,10 +9,18 @@ from opensearchpy import OpenSearch
 from .config import settings
 
 
+def auth() -> tuple[str, str] | None:
+    """The service's own OpenSearch login (role karaoke_app), rendered from OpenBao by scripts/bao_env.py.
+    None when unset, which keeps working while the cluster still allows anonymous access."""
+    user, password = os.environ.get("OPENSEARCH_USER"), os.environ.get("OPENSEARCH_PASSWORD")
+    return (user, password) if user and password else None
+
+
 def client() -> OpenSearch:
     """Return an OpenSearch client for the configured endpoint."""
     return OpenSearch(
         hosts=[settings.opensearch_url],
+        http_auth=auth(),
         http_compress=True,
         use_ssl=settings.opensearch_url.startswith("https"),
         verify_certs=False,

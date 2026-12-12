@@ -34,6 +34,13 @@ CTRL_API_URL = os.environ.get("KARAOKE_CTRL_API_URL", "http://127.0.0.1:8765")
 MCP_API_URL = os.environ.get("KARAOKE_MCP_API_URL", "http://127.0.0.1:8888")
 LIB_API_URL = os.environ.get("KARAOKE_LIB_API_URL", "http://127.0.0.1:8000")
 OPENSEARCH_URL = os.environ.get("OPENSEARCH_URL", "http://127.0.0.1:9200")
+
+
+def _os_auth():
+    from .osclient import auth
+    return auth()
+
+
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.environ.get("KARAOKE_DJ_MODEL", "qwen2.5:3b")
 _CURRENT_DJ_MODEL = OLLAMA_MODEL
@@ -52,7 +59,7 @@ app.add_middleware(
 )
 
 # OpenSearch client
-os_client = OpenSearch([OPENSEARCH_URL], timeout=5, max_retries=2)
+os_client = OpenSearch([OPENSEARCH_URL], timeout=5, max_retries=2, http_auth=_os_auth())
 CACHE_INDEX = "karaoke-artist-cache"
 from .artist_rag import (  # noqa: E402  (after app/client setup)
     RAG_INDEX as ARTIST_RAG_INDEX,
@@ -378,7 +385,7 @@ async def health_check():
         except Exception:
             pass
         try:
-            r = await client.get(f"{OPENSEARCH_URL}")
+            r = await client.get(f"{OPENSEARCH_URL}", auth=_os_auth())
             results["opensearch_9200"] = r.status_code == 200
         except Exception:
             pass
