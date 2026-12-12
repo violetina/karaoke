@@ -1,6 +1,6 @@
-# OpenSearch single-node values for a local kind cluster (dev only).
-# Security plugin disabled + NodePort => reachable at http://localhost:9200.
-# NEVER expose this NodePort beyond localhost.
+# OpenSearch single-node values for a local kind cluster.
+# Security plugin ON: transport TLS with our own CA (certs from OpenBao via ExternalSecrets), HTTP basic auth on
+# plain HTTP for now (TLS termination later at the gateway/ingress). Users/roles: externalsecret-opensearch.yaml.
 singleNode: true
 replicas: 1
 
@@ -26,14 +26,33 @@ masterService: opensearch-cluster-master
 extraEnvs:
   # discovery.type is injected by the chart when singleNode=true; don't repeat it
   # here or the rendered StatefulSet has a duplicate env key (server-side apply rejects it).
-  - name: DISABLE_SECURITY_PLUGIN
-    value: "true"
   - name: DISABLE_INSTALL_DEMO_CONFIG
     value: "true"
 
 config:
   opensearch.yml: |
-    plugins.security.disabled: true
+    plugins.security.ssl.transport.pemcert_filepath: certs/node.pem
+    plugins.security.ssl.transport.pemkey_filepath: certs/node-key.pem
+    plugins.security.ssl.transport.pemtrustedcas_filepath: certs/root-ca.pem
+    plugins.security.ssl.transport.enforce_hostname_verification: false
+    plugins.security.ssl.http.enabled: false
+    plugins.security.allow_unsafe_democertificates: false
+    plugins.security.allow_default_init_securityindex: true
+    plugins.security.authcz.admin_dn: ["CN=admin,O=karaoke"]
+    plugins.security.nodes_dn: ["CN=opensearch-cluster-master,O=karaoke"]
+    plugins.security.restapi.roles_enabled: ["all_access"]
+    plugins.security.audit.type: internal_opensearch
+
+secretMounts:
+  - name: opensearch-certs
+    secretName: opensearch-certs
+    path: /usr/share/opensearch/config/certs
+    defaultMode: 0400
+
+securityConfig:
+  enabled: true
+  config:
+    securityConfigSecret: opensearch-securityconfig
 
 service:
   type: NodePort

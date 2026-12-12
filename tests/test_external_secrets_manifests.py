@@ -23,7 +23,7 @@ class StoreTests(unittest.TestCase):
 
     def test_scoped_to_listed_namespaces_unlike_the_unscoped_platform_store(self):
         conds = self.store["spec"]["conditions"]
-        self.assertEqual(conds, [{"namespaces": ["argo-events", "karaoke", "obot"]}])
+        self.assertEqual(conds, [{"namespaces": ["argo-events", "default", "karaoke", "obot"]}])
 
     def test_approle_credentials_are_references_not_values(self):
         a = self.store["spec"]["provider"]["vault"]["auth"]["appRole"]
@@ -76,6 +76,38 @@ class WiringTests(unittest.TestCase):
         self.assertIn("eso-bootstrap: ##", mk); self.assertRegex(mk, r"(?s)\.PHONY:.*?eso-bootstrap")
         self.assertIn("--from-file=role-id=", mk); self.assertNotRegex(mk, r"--from-literal=(role|secret)-id")
 
+
+
+class OpenSearchAuthTests(unittest.TestCase):
+    es = {d["metadata"]["name"]: d for d in load("deploy/kustomize/base/external-secrets-store/externalsecret-opensearch.yaml")}
+    users = ["admin", "kibanaserver", "karaoke_app", "a2a_writer", "a2a_reader", "backup", "sensor"]
+
+    def test_values_have_security_on_and_no_demo_certs(self):
+        v = (K / "base/opensearch/values.yaml").read_text()
+        self.assertNotIn("DISABLE_SECURITY_PLUGIN", v); self.assertNotIn("security.disabled", v)
+        self.assertIn("allow_unsafe_democertificates: false", v)
+        self.assertNotIn("DISABLE_SECURITY_DASHBOARDS_PLUGIN", (K / "base/opensearch-dashboards/values.yaml").read_text())
+
+    def test_every_user_has_a_hash_in_the_template_and_a_password_in_the_seed_script(self):
+        tpl = self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]["internal_users.yml"]
+        seed = (ROOT / "scripts/os_security_seed.py").read_text()
+        for u in self.users:
+            self.assertIn("{{ ." + u + "_hash }}", tpl); self.assertIn('"' + u + '"', seed)
+
+    def test_a2a_writer_is_limited_to_the_two_fleet_prefixes(self):
+        roles = yaml.safe_load(self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]["roles.yml"])
+        pats = [p for ip in roles["a2a_writer"]["index_permissions"] for p in ip["index_patterns"]]
+        self.assertEqual(sorted(pats), ["a2a-fleet-*", "watch-fleet-*"])
+
+    def test_anonymous_transition_is_a_temporary_role_on_the_real_anonymous_backend_role(self):
+        data = self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]
+        m = yaml.safe_load(data["roles_mapping.yml"])["anon_transition"]
+        self.assertEqual(m["backend_roles"], ["opendistro_security_anonymous_backendrole"])
+        self.assertIn("TEMPORARY", yaml.safe_load(data["roles.yml"])["anon_transition"]["description"])
+
+    def test_no_secret_value_in_git(self):
+        txt = (K / "base/external-secrets-store/externalsecret-opensearch.yaml").read_text()
+        self.assertNotRegex(txt, r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{20,}"); self.assertNotIn("BEGIN", txt)
 
 if __name__ == "__main__":
     unittest.main()
