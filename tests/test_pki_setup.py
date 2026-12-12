@@ -22,8 +22,8 @@ class PolicyAndRoleTests(unittest.TestCase):
         self.assertTrue(r["server_flag"]); self.assertFalse(r["client_flag"]); self.assertFalse(r["code_signing_flag"])
         self.assertEqual(r["ttl"], r["max_ttl"])
 
-    def test_the_three_names_are_dash_os_and_mq(self):
-        self.assertEqual(pki.NAMES, ["dash.karaoke.internal", "os.karaoke.internal", "mq.karaoke.internal"])
+    def test_the_names_are_app_dash_os_and_mq(self):
+        self.assertEqual(pki.NAMES, ["app.karaoke.internal", "dash.karaoke.internal", "os.karaoke.internal", "mq.karaoke.internal"])
 
 
 class HygieneTests(unittest.TestCase):

@@ -10,7 +10,7 @@ Logs in with the AppRole nginx-tls (policy: issue from pki/issue/karaoke-interna
 import json, os, subprocess, sys, tempfile, urllib.request
 
 ADDR, CREDS, OUT = "http://127.0.0.1:8200", "/etc/karaoke-tls", "/etc/nginx/tls"
-NAMES = ["dash.karaoke.internal", "os.karaoke.internal", "mq.karaoke.internal"]
+NAMES = ["app.karaoke.internal", "dash.karaoke.internal", "os.karaoke.internal", "mq.karaoke.internal"]
 RENEW_BEFORE = 30 * 86400
 
 
@@ -25,7 +25,14 @@ def needs_renewal() -> bool:
     crt = f"{OUT}/karaoke.crt"
     if not os.path.exists(crt):
         return True
-    return subprocess.run(["openssl", "x509", "-in", crt, "-noout", "-checkend", str(RENEW_BEFORE)]).returncode != 0
+    if subprocess.run(["openssl", "x509", "-in", crt, "-noout", "-checkend", str(RENEW_BEFORE)]).returncode != 0:
+        return True
+    # a name was added to NAMES: re-issue now instead of waiting for expiry (openssl prints "does NOT match" and still exits 0)
+    for n in NAMES:
+        out = subprocess.run(["openssl", "x509", "-in", crt, "-noout", "-checkhost", n], capture_output=True, text=True).stdout
+        if "does match" not in out:
+            return True
+    return False
 
 
 def write_atomic(path, data, mode):

@@ -24,7 +24,7 @@ import urllib.request
 ADDR = "http://127.0.0.1:8200"
 MOUNT, ROLE, POLICY, APPROLE = "pki", "karaoke-internal", "pki-issue-karaoke", "nginx-tls"
 DOMAIN = "karaoke.internal"
-NAMES = [f"{n}.{DOMAIN}" for n in ("dash", "os", "mq")]
+NAMES = [f"{n}.{DOMAIN}" for n in ("app", "dash", "os", "mq")]
 CREDS_DIR = "/etc/karaoke-tls"
 POLICY_HCL = f'''# The nginx renewal job may issue certificates from ONE role and do nothing else in the local OpenBao.
 path "{MOUNT}/issue/{ROLE}" {{
@@ -127,7 +127,7 @@ def check() -> int:
         verdict("issued certificate chains to the CA", r.returncode == 0, r.stdout.strip().replace(str(d) + "/", ""))
         txt = subprocess.run(["openssl", "x509", "-in", str(d / "cert.pem"), "-noout", "-subject", "-ext", "subjectAltName,extendedKeyUsage"],
                              capture_output=True, text=True).stdout
-        verdict("SANs are exactly the three names", all(f"DNS:{n}" in txt for n in NAMES) and txt.count("DNS:") == 3)
+        verdict("SANs are exactly the configured names", all(f"DNS:{n}" in txt for n in NAMES) and txt.count("DNS:") == len(NAMES))
         verdict("server certificate only (serverAuth, no clientAuth)", "TLS Web Server" in txt and "Client" not in txt)
     verdict("private key was returned to the issuer only once (not stored)", bool(issued.get("private_key")))
     print("negative controls (must all be denied):")
