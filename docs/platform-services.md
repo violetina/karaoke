@@ -406,6 +406,32 @@ Choices and known limits, so nothing is a surprise:
   wider right than it looks. Install the template once with `admin` and drop the permission if that matters.
 - The store now lets any ExternalSecret in `default` read `kv-work/karaoke/*`; keep that namespace for OpenSearch/Dashboards only.
 
+## TLS for the browser-facing services
+
+Plan: **nginx on the host terminates TLS** for the web UIs and proxies to the plain NodePorts. The NodePorts, in-cluster traffic and the
+blue/green logic do not change, and there is one name and one certificate no matter which colour is live (no gateway to set up twice).
+Names are under `.internal` (never `.local`: that is mDNS, and avahi runs on this host): `dash.karaoke.internal` (Dashboards),
+`os.karaoke.internal` (OpenSearch API), `mq.karaoke.internal` (RabbitMQ management). First scope: listen on **127.0.0.1 only**.
+
+**Step 1 (done): the internal CA, in the local OpenBao.** `scripts/pki_setup.py setup` (idempotent) mounts `pki/`, generates one root CA
+`karaoke internal CA` **inside OpenBao** (the key is not exportable), and creates:
+- role `karaoke-internal`: only names under `karaoke.internal`, EC P-256, **server** certificates only, 90 days;
+- policy `pki-issue-karaoke`: may issue from that one role and nothing else (no reading secrets, no new root, cannot widen the role);
+- AppRole `nginx-tls` for the renewal job; its credentials are in `/etc/karaoke-tls/` (root:root, directory 700, files 600).
+
+`scripts/pki_setup.py check` proves it with the AppRole itself: it issues a certificate for the three names, verifies the chain against the CA,
+and shows that the negative cases are denied (a name outside `karaoke.internal`, a `kv-work` read, a new root, listing mounts, widening the role).
+The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollback of the whole step: `bao secrets disable pki`, delete policy
+`pki-issue-karaoke` and AppRole `nginx-tls`, remove `/etc/karaoke-tls`.
+
+**Next steps (not done):** install `www-servers/nginx`; a small dnsmasq.d file for the three names (the generated
+`/etc/dnsmasq.karaoke-hosts` is rewritten on every rotation, so they must not go there); the server blocks with a runtime resolver
+(`resolver 127.0.0.1;` plus a variable in `proxy_pass`, so a blue/green flip needs no reload); a renewal timer that logs in with the AppRole,
+issues, writes the certificate atomically and reloads nginx; trust the CA in the host store (and import it in Firefox, which has its own).
+Later: flip Dashboards `opensearch_security.cookie.secure` to `true` only once everybody uses the TLS name.
+Known limit: a terminating proxy does not enable `securityadmin.sh` (it needs TLS on the OpenSearch node itself plus a client certificate), so
+the live "403 instead of 401" note under OpenSearch auth stays as documented.
+
 ## Next step (planned, not started): try the OpenBao Agent Injector
 
 The goal is to try the **Agent Injector** (the sidecar that renders secrets into a pod from annotations) next to, or instead of,
