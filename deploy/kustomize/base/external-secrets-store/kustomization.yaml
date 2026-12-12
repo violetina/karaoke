@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - clustersecretstore.yaml
   - externalsecret-rabbitmq.yaml
+  - externalsecret-rabbitmq-broker.yaml

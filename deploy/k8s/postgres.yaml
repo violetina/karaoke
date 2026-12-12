@@ -54,8 +54,11 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          image: postgres:18-alpine
           imagePullPolicy: IfNotPresent
+          # Default is 100. The host services (api, dashboard, queue-follow, radio, celery, mcp) each run a psycopg pool
+          # (KARAOKE_PG_POOL_MAX, default 10), and the cluster API pod has its own: that filled all 100 ("too many clients").
+          args: ["-c", "max_connections=200"]
           ports:
             - name: postgres
               containerPort: 5432
@@ -91,7 +94,7 @@ spec:
               memory: 192Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 2Gi        # 200 connections x a few MB each + shared buffers
       volumes:
         - name: data
           persistentVolumeClaim:
