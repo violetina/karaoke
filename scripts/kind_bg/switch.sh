@@ -25,6 +25,18 @@ TO_CTX="$(ctx "$TO")"; FROM_CTX="$(ctx "$FROM")"
 # per-colour fixed IP: names may still point at FROM when we verify/sync
 os_url() { [ "$1" = blue ] && echo http://172.30.0.11:30920 || echo http://172.30.0.12:30920; }
 mq_url() { [ "$1" = blue ] && echo http://172.30.0.11:30156 || echo http://172.30.0.12:30156; }
+# RabbitMQ management login: from the environment (systemd gets it from OpenBao via bao-karaoke-env.service) or the
+# rendered tmpfs file. No default login. curl reads the user from a config stream, so the password is not in `ps`.
+_mq_env() {
+  [ -n "${RABBITMQ_USER:-}" ] && return 0
+  local f="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/karaoke/secrets.env"
+  [ -r "$f" ] && { set -a; . "$f"; set +a; }
+  return 0
+}
+mq_curl() {
+  _mq_env
+  curl -K <(printf 'user = "%s:%s"\n' "${RABBITMQ_USER:?RABBITMQ_USER not set (run bao_env.py)}" "${RABBITMQ_PASS:?RABBITMQ_PASS not set}") "$@"
+}
 # dashboard/webtui are included: the dashboard's POST /api/follow (and the TUI's
 # follow key) can restart karaoke-queue-follow mid-sync and cause count drift.
 WRITERS="karaoke-celery-worker karaoke-celery-clap karaoke-celery-sync karaoke-relay karaoke-queue-follow karaoke-dashboard karaoke-webtui"
@@ -52,12 +64,12 @@ if [ "$DRY" = 0 ]; then
 fi
 if [ "$DRY" = 0 ]; then
   sleep 5
-  ready="$(curl -fsS -u guest:guest "$(mq_url "$FROM")/api/queues" | \
+  ready="$(mq_curl -fsS "$(mq_url "$FROM")/api/queues" | \
     python3 -c 'import json,sys; print(sum(q.get("messages_ready",0) for q in json.load(sys.stdin)))')"
   if [ "$ready" -gt 0 ]; then
     if [ "$PURGE" = 1 ]; then
       say "   $ready queued messages: purging (--purge-queues)"
-      run "curl -fsS -u guest:guest -X DELETE $(mq_url "$FROM")/api/queues/%2F/celery/contents || true"
+      run "mq_curl -fsS -X DELETE $(mq_url "$FROM")/api/queues/%2F/celery/contents || true"
     else
       echo "ABORT: $ready messages ready on $FROM; drain them or rerun with --purge-queues" >&2
       for u in $WRITERS; do systemctl --user start "$u" || true; done
