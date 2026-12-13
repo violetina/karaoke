@@ -55,3 +55,9 @@ class DocsSitesTests(unittest.TestCase):
         self.assertRegex(cfg, r"(?m)^    - fleet-wiki\b"); self.assertRegex(cfg, r"(?m)^    - outbox\b")
         for s in ("karaoke", "violetina"):
             self.assertIn(f"baseUrl: app.karaoke.internal/docs-{s}", (ROOT / f"deploy/docs-sites/{s}/quartz.config.yaml").read_text())
+
+
+class VaultRedirectTests(unittest.TestCase):
+    def test_vault_is_a_redirect_to_the_loopback_ui_and_never_a_proxy(self):
+        self.assertIn("location ~ ^/vault(/.*)?$ { return 302 http://127.0.0.1:8200/ui/; }", CONF)
+        self.assertNotIn("8200;", CONF.replace("http://127.0.0.1:8200/ui/;", ""))   # no set/proxy_pass towards the OpenBao API
