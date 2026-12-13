@@ -451,6 +451,11 @@ The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollba
 `opensearch_security.cookie.secure` stays false until everyone uses the https name; listening on the LAN address needs a deliberate
 change + a narrow UFW rule; Postgres/AMQP stay plain (not HTTP).
 
+`https://app.karaoke.internal/flight-control/` serves **agent-flight-control** (separate repo `violetina/agent-flight-control`, user unit
+`agent-flight-control.service`, loopback :8910): a live, read-only view of the generated fleet hubs (`agent-fleet`, `operator-todo`,
+`plans-overview`, `agent-activity`, `day-reflector`) read from `/srv/wiki/meemoo/hubs/` on every request, so they no longer depend on a static
+wiki rebuild. Same login as `/docs-violetina/` (nginx basic auth; the app itself has none, so do not bind it beyond loopback).
+
 `https://app.karaoke.internal/vault` redirects (302) to the OpenBao UI at `http://127.0.0.1:8200/ui/`: a redirect on purpose (the UI uses absolute
 `/ui` and `/v1` paths) and loopback-only, so it works from this host only; OpenBao's own listener has no TLS yet and is not proxied.
 
