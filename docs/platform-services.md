@@ -145,6 +145,28 @@ Every live service, its bound address, health check, and authentication details:
 | **Ollama** | `http://127.0.0.1:11434` | HTTP / REST | Host | Local LLM behind the AI DJ booth (`qwen3`) |
 | **MkDocs Live** | [http://127.0.0.1:8085](http://127.0.0.1:8085) | HTTP / HTML | Host (`make docs-live`)| Complete platform documentation site |
 
+### Browser vhosts (canonical URLs)
+
+The port columns above are bind addresses, not the URLs to use in a browser. Every browser app now has its own vhost on the host
+nginx, so it is served at `/` and its own root-relative `/api`, `/tv`, `/mood`, `/graph` URLs work unchanged. All vhosts are
+`127.0.0.1:443` with the same internal CA certificate; the DNS names are in `/etc/dnsmasq.d/karaoke-tls.conf`.
+
+| App | URL | Upstream | Auth / notes |
+|---|---|---|---|
+| Karaoke dashboard | [https://karaoke.internal/](https://karaoke.internal/) | `127.0.0.1:8900` | None; loopback only. `/api` is same-origin and reaches the control/library/MCP BFFs |
+| TV fullscreen | [https://tv.karaoke.internal/](https://tv.karaoke.internal/) | `127.0.0.1:8765` `/tv` | None; loopback only |
+| Mood | [https://mood.karaoke.internal/](https://mood.karaoke.internal/) | `127.0.0.1:8765` `/mood` | None; loopback only |
+| Graph | [https://graph.karaoke.internal/](https://graph.karaoke.internal/) | `127.0.0.1:8888` `/graph` | None; loopback only |
+| Web TUI | [https://webui.karaoke.internal/](https://webui.karaoke.internal/) | `127.0.0.1:8001` | None; loopback only |
+| Flower | [https://flower.karaoke.internal/](https://flower.karaoke.internal/) | `127.0.0.1:5555` | Flower login |
+| RabbitMQ Mgmt | [https://mq.karaoke.internal/](https://mq.karaoke.internal/) | `127.0.0.1:30156` | RabbitMQ login `karaoke` (password in OpenBao) |
+| OpenSearch Dashboards | [https://dash.karaoke.internal/](https://dash.karaoke.internal/) | `127.0.0.1:30601` | Internal; whatever auth OpenSearch/Dashboards enforces (the old localhost forward had none) |
+| OpenSearch REST | [https://os.karaoke.internal/](https://os.karaoke.internal/) | `127.0.0.1:30920` | Internal; no separate vhost login, use OpenSearch auth when the security plugin asks |
+| Legacy path host | [https://app.karaoke.internal/](https://app.karaoke.internal/) | nginx path router | Old `/karaoke/`, `/search/`, `/docs-*` URLs still work; canonical dashboard is `karaoke.internal` |
+
+Control API, Library API, MCP, Ollama and Obot are not browser vhosts: the dashboard `/api` proxies them, and the rest are
+loopback/K8s-only services. Do not expose an admin API just to get a nicer URL.
+
 ---
 
 ## 3. Admin TUI Control Matrix (`make admin`)
@@ -409,41 +431,48 @@ Choices and known limits, so nothing is a surprise:
 ## TLS for the browser-facing services
 
 Plan: **nginx on the host terminates TLS** for the web UIs and proxies to the plain NodePorts. The NodePorts, in-cluster traffic and the
-blue/green logic do not change, and there is one name and one certificate no matter which colour is live (no gateway to set up twice).
-Names are under `.internal` (never `.local`: that is mDNS, and avahi runs on this host): `dash.karaoke.internal` (Dashboards),
-`os.karaoke.internal` (OpenSearch API), `mq.karaoke.internal` (RabbitMQ management). First scope: listen on **127.0.0.1 only**.
+blue/green logic do not change, and there is one certificate and a small set of names no matter which colour is live (no gateway to set up twice).
+Names are under `.internal` (never `.local`: that is mDNS, and avahi runs on this host): `karaoke.internal` (dashboard),
+`tv.karaoke.internal`, `mood.karaoke.internal`, `graph.karaoke.internal`, `webui.karaoke.internal`, `flower.karaoke.internal`,
+`dash.karaoke.internal` (Dashboards), `os.karaoke.internal` (OpenSearch API), `mq.karaoke.internal` (RabbitMQ management), and the legacy
+`app.karaoke.internal` path host. First scope: listen on **127.0.0.1 only**.
 
 **Step 1 (done): the internal CA, in the local OpenBao.** `scripts/pki_setup.py setup` (idempotent) mounts `pki/`, generates one root CA
 `karaoke internal CA` **inside OpenBao** (the key is not exportable), and creates:
-- role `karaoke-internal`: only names under `karaoke.internal`, EC P-256, **server** certificates only, 90 days;
+- role `karaoke-internal`: only names under the three internal roots (`karaoke.internal`, `meemoo-fleet.internal`, `violetina-fleet.internal`), including bare apexes, EC P-256, **server** certificates only, 90 days;
 - policy `pki-issue-karaoke`: may issue from that one role and nothing else (no reading secrets, no new root, cannot widen the role);
 - AppRole `nginx-tls` for the renewal job; its credentials are in `/etc/karaoke-tls/` (root:root, directory 700, files 600).
 
-`scripts/pki_setup.py check` proves it with the AppRole itself: it issues a certificate for the three names, verifies the chain against the CA,
-and shows that the negative cases are denied (a name outside `karaoke.internal`, a `kv-work` read, a new root, listing mounts, widening the role).
+`scripts/pki_setup.py check` proves it with the AppRole itself: it issues a certificate for the fifteen names (the ten karaoke names plus the meemoo/violetina components), verifies the chain against the CA,
+and shows that the negative cases are denied (a name outside the internal roots, a `kv-work` read, a new root, listing mounts, widening the role).
 The CA certificate is public: `curl http://127.0.0.1:8200/v1/pki/ca/pem`. Rollback of the whole step: `bao secrets disable pki`, delete policy
 `pki-issue-karaoke` and AppRole `nginx-tls`, remove `/etc/karaoke-tls`.
 
-**Step 2 (done 2026-12-12): nginx on the host, 127.0.0.1 only.** Installed by the system agent as a proposal that the operator approved
+**Step 2 (done 2026-12-12; split into one vhost per app 2026-12-14): nginx on the host, 127.0.0.1 only.** Installed by the system agent as a proposal that the operator approved
 (`vsys-approve`; the agent cannot run `emerge` itself). Files in git, installed by hand:
-- `deploy/nginx/nginx.conf` -> `/etc/nginx/nginx.conf` (Gentoo default kept as `nginx.conf.gentoo-default`). Three server blocks, every
-  `listen` is `127.0.0.1`, http on :80 only redirects. Upstreams are `os|dash|mq.active.karaoke.internal:<NodePort>` through
-  `resolver 127.0.0.1` + `set $up ...; proxy_pass $up;`, so the colour is looked up per request and a blue/green flip needs no reload.
-- `deploy/dnsmasq/karaoke-tls.conf` -> `/etc/dnsmasq.d/`: `dash|os|mq.karaoke.internal` -> 127.0.0.1 (not in the generated hosts file).
+- `deploy/nginx/nginx.conf` -> `/etc/nginx/nginx.conf` (Gentoo default kept as `nginx.conf.gentoo-default`). Seventeen server blocks (the ten existing, five new HTTPS hub blocks, and two loopback-only hub pages), every
+  `listen` is `127.0.0.1`, http on :80 only redirects. The six app vhosts are root (`karaoke.internal`, `tv`, `mood`, `graph`,
+  `webui`, `flower`); the legacy `app` path host and the `dash|os|mq` blocks stay; the five fleet hub blocks are meemoo-fleet (static hub), flight-control (public dashboard/docs behind basic auth), wiki (docs behind basic auth), smith (personal agent behind basic auth) and violetina-fleet (static hub), plus two loopback-only hub pages on 8911/8912. Upstreams are `os|dash|mq.active.karaoke.internal:<NodePort>`
+  through `resolver 127.0.0.1` + `set $up ...; proxy_pass $up;`, so the colour is looked up per request and a blue/green flip needs no reload.
+- `deploy/dnsmasq/karaoke-tls.conf` -> `/etc/dnsmasq.d/`: every browser name -> 127.0.0.1 (not in the generated hosts file).
+  Do **not** add a wildcard `address=/karaoke.internal/...`: it would also swallow `*.active.karaoke.internal` and break the blue/green
+  upstreams.
 - `scripts/tls_renew.py` -> `/usr/local/lib/karaoke-tls/`, run daily by `karaoke-tls-renew.timer` (`deploy/nginx/*.service|timer` ->
   `/etc/systemd/system/`): AppRole login, issue, atomic write to `/etc/nginx/tls/` (key 600), `nginx -t`, reload. Renews at < 30 days left;
-  `--force` issues now. A failed issue leaves the old certificate in place.
+  `--force` issues now. A failed issue leaves the old certificate in place. `NAMES` carries all fifteen names, so adding a vhost is one
+  `server_name` + one dnsmasq line + one entry here, and the next renew (or `--force`) updates the certificate.
 - The CA is trusted system-wide the Gentoo way ([wiki: Certificates](https://wiki.gentoo.org/wiki/Certificates)): a `.crt` file in
   `/usr/local/share/ca-certificates/` (create the dir; no entry in `ca-certificates.conf` needed) + `update-ca-certificates`, which links it into
   `/etc/ssl/certs` and the bundle. curl, python and openssl verify without `-k`.
   **Firefox has its own store**: Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import the file from
   `curl http://127.0.0.1:8200/v1/pki/ca/pem`.
-- URLs: **one host `https://app.karaoke.internal/`**: `/` = karaoke dashboard (host :8900; SSE, so `proxy_buffering off`), `/search/` = OpenSearch API
-  (prefix stripped by nginx), `/kibana` = **redirect** to `https://dash.karaoke.internal/`. Why a redirect and not a real path: Dashboards would need
-  `server.basePath` + a restart, and that changes its plain NodePort URL, which the health checks, `switch.sh` and the repair script call. RabbitMQ
-  management and Flower stay out of the single host on purpose (`https://mq.karaoke.internal/`; Flower on its own port). The older names
-  `dash|os|mq.karaoke.internal` keep working. The certificate carries all four names; `tls_renew.py` re-issues by itself when a name is added to `NAMES`.
-  The plain NodePorts are unchanged.
+- URLs: the canonical dashboard is **https://karaoke.internal/** (root; `/api` is same-origin, so the BFF URLs in the app do not change).
+  TV is **https://tv.karaoke.internal/**, mood **https://mood.karaoke.internal/**, graph **https://graph.karaoke.internal/**,
+  the web TUI **https://webui.karaoke.internal/**, Flower **https://flower.karaoke.internal/**; RabbitMQ and Dashboards/OpenSearch stay on
+  `https://mq.karaoke.internal/`, `https://dash.karaoke.internal/`, `https://os.karaoke.internal/`. Each app is at `/` and its own
+  `/api`, `/tv`, `/mood`, `/graph` URLs keep working. The legacy host `https://app.karaoke.internal/` still serves `/karaoke/`,
+  `/search/`, `/docs-*` and `/api`; keep it only for old bookmarks/docs. The certificate carries all fifteen names; `tls_renew.py`
+  re-issues by itself when a name is added to `NAMES`. The plain NodePorts are unchanged.
 - Rollback: `systemctl disable --now nginx karaoke-tls-renew.timer`, remove `/etc/dnsmasq.d/karaoke-tls.conf` (restart dnsmasq), restore
   `nginx.conf.gentoo-default`, delete the CA file and run `update-ca-certificates --fresh`.
 

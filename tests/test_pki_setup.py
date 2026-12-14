@@ -1,4 +1,4 @@
-"""The internal CA is least-privilege: one role, one issue path, server certs for three names, nothing printed."""
+"""The internal CA is least-privilege: one role, one issue path, server certs for fifteen names, nothing printed."""
 import importlib.util, pathlib, re, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -15,15 +15,36 @@ class PolicyAndRoleTests(unittest.TestCase):
         self.assertEqual(caps, ['"create", "update"'])
         self.assertNotIn("*", pki.POLICY_HCL)
 
-    def test_role_is_limited_to_server_certs_under_karaoke_internal(self):
+    def test_role_is_limited_to_server_certs_under_the_internal_roots(self):
         r = pki.ROLE_PARAMS
-        self.assertEqual(r["allowed_domains"], ["karaoke.internal"])
-        self.assertTrue(r["allow_subdomains"]); self.assertFalse(r["allow_wildcard_certificates"]); self.assertFalse(r["allow_bare_domains"])
+        self.assertEqual(r["allowed_domains"], ["karaoke.internal", "meemoo-fleet.internal", "violetina-fleet.internal"])
+        self.assertTrue(r["allow_subdomains"]); self.assertFalse(r["allow_wildcard_certificates"]); self.assertTrue(r["allow_bare_domains"])
         self.assertTrue(r["server_flag"]); self.assertFalse(r["client_flag"]); self.assertFalse(r["code_signing_flag"])
         self.assertEqual(r["ttl"], r["max_ttl"])
 
-    def test_the_names_are_app_dash_os_and_mq(self):
-        self.assertEqual(pki.NAMES, ["app.karaoke.internal", "dash.karaoke.internal", "os.karaoke.internal", "mq.karaoke.internal"])
+    def test_the_names_cover_the_karaoke_apps_and_the_two_fleet_roots(self):
+        self.assertEqual(pki.NAMES, [
+            "karaoke.internal",
+            "tv.karaoke.internal",
+            "mood.karaoke.internal",
+            "graph.karaoke.internal",
+            "webui.karaoke.internal",
+            "flower.karaoke.internal",
+            "dash.karaoke.internal",
+            "os.karaoke.internal",
+            "mq.karaoke.internal",
+            "app.karaoke.internal",
+            "meemoo-fleet.internal",
+            "flight-control.meemoo-fleet.internal",
+            "wiki.meemoo-fleet.internal",
+            "smith.meemoo-fleet.internal",
+            "violetina-fleet.internal",
+        ])
+
+    def test_renewal_script_issues_the_same_names(self):
+        spec = importlib.util.spec_from_file_location("tls_renew", ROOT / "scripts/tls_renew.py")
+        tls = importlib.util.module_from_spec(spec); spec.loader.exec_module(tls)
+        self.assertEqual(tls.NAMES, pki.NAMES)
 
 
 class HygieneTests(unittest.TestCase):

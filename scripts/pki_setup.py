@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Set up the internal CA in the LOCAL OpenBao (pki mount) that signs the host nginx TLS certificate for *.karaoke.internal.
+"""Set up the internal CA in the LOCAL OpenBao (pki mount) that signs the host nginx TLS certificate for the karaoke, meemoo-fleet and violetina-fleet internal roots.
 
   scripts/pki_setup.py setup    # idempotent: pki mount, root CA (key never leaves OpenBao), role, policy, AppRole + root-only creds
   scripts/pki_setup.py check    # prove it with the AppRole itself: issue, verify the chain, and negative controls (nothing is printed secret)
 
 Design (docs/platform-services.md#tls-for-the-browser-facing-services):
-  * one root CA "karaoke internal CA", generated inside OpenBao (`internal` = the private key is not exportable);
-  * role `karaoke-internal`: only names under karaoke.internal, EC P-256, server certificates only, 90 days;
+  * one root CA "internal browser CA", generated inside OpenBao (`internal` = the private key is not exportable);
+  * role `karaoke-internal` (legacy role name): only names under the three internal roots (including the bare apexes), EC P-256, server certificates only, 90 days;
   * policy `pki-issue-karaoke`: may issue from that one role and nothing else;
   * AppRole `nginx-tls` with that policy; its role-id/secret-id live in /etc/karaoke-tls (root:root 600), for the renewal job.
 Admin steps use the root token from the desktop keyring (as the other OpenBao setup scripts do); it is never printed.
@@ -24,7 +24,16 @@ import urllib.request
 ADDR = "http://127.0.0.1:8200"
 MOUNT, ROLE, POLICY, APPROLE = "pki", "karaoke-internal", "pki-issue-karaoke", "nginx-tls"
 DOMAIN = "karaoke.internal"
-NAMES = [f"{n}.{DOMAIN}" for n in ("app", "dash", "os", "mq")]
+ROOTS = ["karaoke.internal", "meemoo-fleet.internal", "violetina-fleet.internal"]
+NAMES = [DOMAIN] + [f"{n}.{DOMAIN}" for n in ("tv", "mood", "graph", "webui", "flower", "dash", "os", "mq", "app")]
+# The work fleet (nginx TLS fronts for flight-control/wiki/Smith) and the personal fleet root.
+NAMES += [
+    "meemoo-fleet.internal",
+    "flight-control.meemoo-fleet.internal",
+    "wiki.meemoo-fleet.internal",
+    "smith.meemoo-fleet.internal",
+    "violetina-fleet.internal",
+]
 CREDS_DIR = "/etc/karaoke-tls"
 POLICY_HCL = f'''# The nginx renewal job may issue certificates from ONE role and do nothing else in the local OpenBao.
 path "{MOUNT}/issue/{ROLE}" {{
@@ -32,7 +41,7 @@ path "{MOUNT}/issue/{ROLE}" {{
 }}
 '''
 ROLE_PARAMS = {
-    "allowed_domains": [DOMAIN], "allow_subdomains": True, "allow_bare_domains": False, "allow_wildcard_certificates": False,
+    "allowed_domains": ROOTS, "allow_subdomains": True, "allow_bare_domains": True, "allow_wildcard_certificates": False,
     "enforce_hostnames": True, "key_type": "ec", "key_bits": 256, "server_flag": True, "client_flag": False,
     "code_signing_flag": False, "ttl": "2160h", "max_ttl": "2160h",
 }
@@ -88,13 +97,13 @@ def setup() -> int:
         print(f"{MOUNT}/ already mounted")
     issuers = call("GET", f"{MOUNT}/issuers?list=true", t, ok404=True).get("data", {}).get("keys", [])
     if not issuers:
-        call("POST", f"{MOUNT}/root/generate/internal", t, {"common_name": "karaoke internal CA", "issuer_name": "karaoke-root",
+        call("POST", f"{MOUNT}/root/generate/internal", t, {"common_name": "internal browser CA", "issuer_name": "karaoke-root",
                                                            "organization": "karaoke", "key_type": "ec", "key_bits": 256, "ttl": "87600h"})
         print("generated the root CA (private key stays inside OpenBao)")
     else:
         print(f"root CA already present ({len(issuers)} issuer)")
     call("POST", f"{MOUNT}/config/urls", t, {"issuing_certificates": [f"{ADDR}/v1/{MOUNT}/ca"], "crl_distribution_points": [f"{ADDR}/v1/{MOUNT}/crl"]})
-    call("POST", f"{MOUNT}/roles/{ROLE}", t, ROLE_PARAMS); print(f"role {ROLE}: only *.{DOMAIN}, EC P-256, server certs, 90 days")
+    call("POST", f"{MOUNT}/roles/{ROLE}", t, ROLE_PARAMS); print(f"role {ROLE}: only {', '.join(ROOTS)} (including bare apexes), EC P-256, server certs, 90 days")
     call("PUT", f"sys/policies/acl/{POLICY}", t, {"policy": POLICY_HCL}); print(f"policy {POLICY}: issue from {MOUNT}/issue/{ROLE} only")
     call("POST", f"auth/approle/role/{APPROLE}", t, {"token_policies": [POLICY], "token_ttl": "10m", "token_max_ttl": "30m", "secret_id_ttl": 0})
     print(f"AppRole {APPROLE} (policy {POLICY}, token 10m)")
@@ -133,7 +142,7 @@ def check() -> int:
         verdict("server certificate only (serverAuth, no clientAuth)", "TLS Web Server" in txt and "Client" not in txt)
     verdict("private key was returned to the issuer only once (not stored)", bool(issued.get("private_key")))
     print("negative controls (must all be denied):")
-    verdict("cannot issue a name outside karaoke.internal", status("POST", f"{MOUNT}/issue/{ROLE}", tok, {"common_name": "evil.example.com", "ttl": "1h"}) in (400, 403))
+    verdict("cannot issue a name outside the internal roots", status("POST", f"{MOUNT}/issue/{ROLE}", tok, {"common_name": "evil.example.com", "ttl": "1h"}) in (400, 403))
     verdict("cannot read kv-work/karaoke/postgres", status("GET", "kv-work/data/karaoke/postgres", tok) == 403)
     verdict("cannot generate a new root", status("POST", f"{MOUNT}/root/generate/internal", tok, {"common_name": "x"}) == 403)
     verdict("cannot list mounts", status("GET", "sys/mounts", tok) == 403)

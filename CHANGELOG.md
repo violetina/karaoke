@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Host TLS front: one vhost per app, same CA
+
+- `deploy/nginx/nginx.conf` now has a separate TLS vhost for every host-facing service: dashboard (`karaoke.internal`), TV (`tv.karaoke.internal`), Mood (`mood.karaoke.internal`), Graph (`graph.karaoke.internal`), Web TUI (`webui.karaoke.internal`), Flower (`flower.karaoke.internal`), RabbitMQ (`mq.karaoke.internal`), OpenSearch Dashboards (`dash.karaoke.internal`), OpenSearch (`os.karaoke.internal`), and the legacy path host (`app.karaoke.internal`).
+- The dashboard is served at root with root-relative `/api`; the dashboard's `/api` proxy now passes the original URI (fixes a double `/api` prefix). TV/Mood/Graph are served at root with `/tv`, `/mood`, `/graph` preserved. All apps keep working over HTTPS with the same OpenBao-issued cert; HTTP on :80 redirects.
+- dnsmasq and the renewal script carry all ten names; `scripts/pki_setup.py check` still proves the CA cannot issue outside `karaoke.internal` and the AppRole is unchanged.
+- Tests updated for the new name set and for the local-only literal upstreams (TV/Mood/Graph/Flower/WebUI/Dashboard); no remote upstream is resolved at startup.
+
+### Work fleet hubs
+
+- `deploy/nginx/nginx.conf` adds one HTTPS vhost per work-fleet component: meemoo-fleet (static hub), flight-control.meemoo-fleet.internal (public dashboard/docs behind basic auth), wiki.meemoo-fleet.internal (static Quartz docs behind basic auth), smith.meemoo-fleet.internal (active-colour dashboard) and violetina-fleet.internal (static hub), plus loopback-only 8911/8912 hub pages.
+- `deploy/dnsmasq/karaoke-tls.conf` resolves the fleet names to 127.0.0.1; the legacy `/docs-violetina` and `/flight-control` paths on `app.karaoke.internal` redirect to the canonical hosts.
+- `scripts/tls_renew.py` and `scripts/pki_setup.py` carry all fifteen names (ten karaoke plus five fleet components); `pki_setup.py check` proves the role cannot issue outside the three internal roots. The live certificate was reissued with the new SANs and nginx reloaded; the new HTTPS names verify against the OpenBao CA.
+- Tests updated for the new vhosts and the `/docs-violetina` redirect; docs updated for the seventeen server blocks and the fifteen names.
+
 ### Ops: blue/green kind cluster upgrade
 
 - New runbook: [Blue/green kind upgrade](docs/howto-blue-green-kind-upgrade.md). Backups, kustomize overlays, Argo CD core per cluster, restore-test gate, DNS-based switch and rollback.

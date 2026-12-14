@@ -143,8 +143,28 @@ Obot and obot-mcp are **not** blue/green: the tunnel token can register only one
 
 Run it when the active cluster changes, after the DNS switch has settled. First execution 2026-11-29 moved Obot from blue to green: both pods Running on green, blue at 0 replicas, tunnel on `172.18.0.3:30080`, MCP answered `933 tracks, 662 artists, 7358 events`. The captured PVC manifest has a `WaitForFirstConsumer` claim, so the helper pod must exist before waiting for the PVC phase to become `Bound`.
 
+## 8. After the switch: update the backup config (we forgot once — do not skip)
+
+The 2026-11-29 switch moved traffic and Obot but **left the backup config pointing at the wrong thing**. Found on 2026-12-11:
+
+- The **live database is the host Postgres `karaoke`** (~2.2 GB; written continuously). The in-cluster `postgres` (both colours) is a **frozen snapshot from 2026-11-28 20:17Z**; the in-cluster `karaoke-api` pods only answer `/health`.
+- `karaoke-k8s-pgbackup.timer` dumps the *in-cluster* Postgres (context from `~/.config/karaoke/active-cluster`) into host DB `karaoke_k8s`. So it faithfully backs up a stale copy, and it had started **failing** (exit 1 at the restore step; `karaoke_k8s_restore_tmp` left with 0 tables; likely cause: host PG18 has no `pgvector`, unconfirmed).
+- **Nothing scheduled backed up the host `karaoke` DB** (no user/system timer, no cron). The only dump on disk was from 2026-11-28.
+- **Obot's state is the host DB `obot`** (56 MB), not `obot-pvc` (40 KB). Back that up too.
+- Obot could not reach Postgres after reboots: Postgres starts ~2 s before Docker creates the `172.18.0.1` bridge, logs `could not bind IPv4 address "172.18.0.1"`, and falls back to localhost only. Needs ordering after `docker.service` (or a restart after Docker).
+
+Checklist after every switch (and before retiring the old colour):
+
+1. Find where the live writes go (`select datname, numbackends from pg_stat_database`; compare `max(created_at)` of `events` between host `karaoke` and the in-cluster copy). Point the backup at *that*.
+2. Back up host DBs `karaoke` and `obot` plus roles: `sudo -u postgres pg_dump -Fc karaoke`, `... obot`, `pg_dumpall --globals-only` (the globals file holds password hashes: `chmod 600`, directory `700`). Do a real restore into a scratch DB and compare counts before trusting it.
+3. Confirm the backup timer's last run succeeded (`journalctl --user -u karaoke-k8s-pgbackup`), not only that the timer is enabled.
+4. Before deleting the old colour: tarball its PVCs read-only straight from the node (`docker exec <node> tar czf - -C /var/local-path-provisioner/<pv> .`), then `kind delete cluster --name <old>`. Fix scripts whose default context is the old one (`backup.sh`, `pg_backup.sh`, `Makefile BG_CONTEXT`).
+
+One-off backup taken 2026-12-11 before retiring blue: `/home/tina/karaoke-backups/pre-delete-20261211T140609Z/`.
+
 ## Pitfalls
 
+- **Re-check the backup config after a switch** — see section 8. A timer that is `enabled` and "runs" can still be backing up the wrong database.
 - `hosts.py --out` must write mode 0644 — dnsmasq drops privileges to the `dnsmasq` user and cannot read an mkstemp 0600 file.
 - dnsmasq re-reads `addn-hosts` files on SIGHUP but not `address=` lines from conf files.
 - `extraPortMappings` only apply at cluster create time and bind `0.0.0.0` unless `listenAddress` is set; new clusters use NodePorts on the fixed IP instead.

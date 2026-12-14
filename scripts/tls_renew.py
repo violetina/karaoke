@@ -6,11 +6,16 @@
 
 Logs in with the AppRole nginx-tls (policy: issue from pki/issue/karaoke-internal only), writes key+cert atomically to /etc/nginx/tls
 (key 600), then tests the nginx config and reloads nginx if it is running. A failed issue leaves the old certificate untouched.
+The certificate covers the karaoke names plus the meemoo-fleet and violetina-fleet internal roots/components.
 """
 import json, os, subprocess, sys, tempfile, urllib.request
 
 ADDR, CREDS, OUT = "http://127.0.0.1:8200", "/etc/karaoke-tls", "/etc/nginx/tls"
-NAMES = ["app.karaoke.internal", "dash.karaoke.internal", "os.karaoke.internal", "mq.karaoke.internal"]
+NAMES = ["karaoke.internal", "tv.karaoke.internal", "mood.karaoke.internal", "graph.karaoke.internal",
+         "webui.karaoke.internal", "flower.karaoke.internal", "dash.karaoke.internal",
+         "os.karaoke.internal", "mq.karaoke.internal", "app.karaoke.internal",
+         "meemoo-fleet.internal", "flight-control.meemoo-fleet.internal", "wiki.meemoo-fleet.internal",
+         "smith.meemoo-fleet.internal", "violetina-fleet.internal"]
 RENEW_BEFORE = 30 * 86400
 
 
