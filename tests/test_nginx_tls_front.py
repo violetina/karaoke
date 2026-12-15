@@ -23,6 +23,7 @@ class NginxFrontTests(unittest.TestCase):
         self.assertEqual(sorted(set(names)), sorted([
             "app.karaoke.internal",
             "dash.karaoke.internal",
+            "flight-control.internal",
             "flight-control.meemoo-fleet.internal",
             "flower.karaoke.internal",
             "graph.karaoke.internal",
@@ -38,8 +39,8 @@ class NginxFrontTests(unittest.TestCase):
             "wiki.violetina-fleet.internal",
             "webui.karaoke.internal",
         ]))
-        # Ten HTTPS app blocks + six HTTPS hub/wiki blocks + two loopback-only hub pages.
-        self.assertEqual(len(names), 18)
+        # Ten HTTPS app blocks + seven HTTPS hub/wiki blocks + two loopback-only hub pages.
+        self.assertEqual(len(names), 19)
         for f in (ROOT / "deploy/nginx").iterdir():
             self.assertNotIn("PRIVATE KEY", f.read_text())
 
@@ -48,6 +49,7 @@ class NginxFrontTests(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r"^address=/([^/]+)/127\.0\.0\.1$", d, re.M)), sorted([
             "app.karaoke.internal",
             "dash.karaoke.internal",
+            "flight-control.internal",
             "flight-control.meemoo-fleet.internal",
             "flower.karaoke.internal",
             "graph.karaoke.internal",
@@ -121,7 +123,7 @@ class DocsSitesTests(unittest.TestCase):
         self.assertIn("baseUrl: app.karaoke.internal/docs-karaoke", (ROOT / "deploy/docs-sites/karaoke/quartz.config.yaml").read_text())
         self.assertIn("baseUrl: wiki.violetina-fleet.internal", (ROOT / "deploy/docs-sites/violetina/quartz.config.yaml").read_text())
         self.assertIn("baseUrl: wiki.meemoo-fleet.internal", (ROOT / "deploy/docs-sites/meemoo/quartz.config.yaml").read_text())
-        self.assertIn("baseUrl: flight-control.meemoo-fleet.internal/wiki", (ROOT / "deploy/docs-sites/flight-control/quartz.config.yaml").read_text())
+        self.assertIn("baseUrl: flight-control.internal/wiki", (ROOT / "deploy/docs-sites/flight-control/quartz.config.yaml").read_text())
 
 
 class VaultRedirectTests(unittest.TestCase):

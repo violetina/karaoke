@@ -24,7 +24,7 @@ import urllib.request
 ADDR = "http://127.0.0.1:8200"
 MOUNT, ROLE, POLICY, APPROLE = "pki", "karaoke-internal", "pki-issue-karaoke", "nginx-tls"
 DOMAIN = "karaoke.internal"
-ROOTS = ["karaoke.internal", "meemoo-fleet.internal", "violetina-fleet.internal"]
+ROOTS = ["karaoke.internal", "meemoo-fleet.internal", "violetina-fleet.internal", "flight-control.internal"]
 NAMES = [DOMAIN] + [f"{n}.{DOMAIN}" for n in ("tv", "mood", "graph", "webui", "flower", "dash", "os", "mq", "app")]
 # The work fleet (nginx TLS fronts for flight-control/wiki/Smith) and the personal fleet root.
 NAMES += [
@@ -34,6 +34,7 @@ NAMES += [
     "smith.meemoo-fleet.internal",
     "violetina-fleet.internal",
     "wiki.violetina-fleet.internal",
+    "flight-control.internal",
 ]
 CREDS_DIR = "/etc/karaoke-tls"
 POLICY_HCL = f'''# The nginx renewal job may issue certificates from ONE role and do nothing else in the local OpenBao.

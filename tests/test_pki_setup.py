@@ -17,7 +17,7 @@ class PolicyAndRoleTests(unittest.TestCase):
 
     def test_role_is_limited_to_server_certs_under_the_internal_roots(self):
         r = pki.ROLE_PARAMS
-        self.assertEqual(r["allowed_domains"], ["karaoke.internal", "meemoo-fleet.internal", "violetina-fleet.internal"])
+        self.assertEqual(r["allowed_domains"], ["karaoke.internal", "meemoo-fleet.internal", "violetina-fleet.internal", "flight-control.internal"])
         self.assertTrue(r["allow_subdomains"]); self.assertFalse(r["allow_wildcard_certificates"]); self.assertTrue(r["allow_bare_domains"])
         self.assertTrue(r["server_flag"]); self.assertFalse(r["client_flag"]); self.assertFalse(r["code_signing_flag"])
         self.assertEqual(r["ttl"], r["max_ttl"])
@@ -40,6 +40,7 @@ class PolicyAndRoleTests(unittest.TestCase):
             "smith.meemoo-fleet.internal",
             "violetina-fleet.internal",
             "wiki.violetina-fleet.internal",
+            "flight-control.internal",
         ])
 
     def test_renewal_script_issues_the_same_names(self):

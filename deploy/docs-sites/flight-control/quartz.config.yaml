@@ -8,7 +8,7 @@ configuration:
   analytics:
     provider: plausible
   locale: en-US
-  baseUrl: flight-control.meemoo-fleet.internal/wiki
+  baseUrl: flight-control.internal/wiki
   ignorePatterns:
     - private
     - templates
