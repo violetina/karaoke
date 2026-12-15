@@ -15,7 +15,7 @@ NAMES = ["karaoke.internal", "tv.karaoke.internal", "mood.karaoke.internal", "gr
          "webui.karaoke.internal", "flower.karaoke.internal", "dash.karaoke.internal",
          "os.karaoke.internal", "mq.karaoke.internal", "app.karaoke.internal",
          "meemoo-fleet.internal", "flight-control.meemoo-fleet.internal", "wiki.meemoo-fleet.internal",
-         "smith.meemoo-fleet.internal", "violetina-fleet.internal"]
+         "smith.meemoo-fleet.internal", "violetina-fleet.internal", "wiki.violetina-fleet.internal"]
 RENEW_BEFORE = 30 * 86400
 
 

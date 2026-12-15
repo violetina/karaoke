@@ -33,6 +33,7 @@ NAMES += [
     "wiki.meemoo-fleet.internal",
     "smith.meemoo-fleet.internal",
     "violetina-fleet.internal",
+    "wiki.violetina-fleet.internal",
 ]
 CREDS_DIR = "/etc/karaoke-tls"
 POLICY_HCL = f'''# The nginx renewal job may issue certificates from ONE role and do nothing else in the local OpenBao.

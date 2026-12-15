@@ -39,6 +39,7 @@ class PolicyAndRoleTests(unittest.TestCase):
             "wiki.meemoo-fleet.internal",
             "smith.meemoo-fleet.internal",
             "violetina-fleet.internal",
+            "wiki.violetina-fleet.internal",
         ])
 
     def test_renewal_script_issues_the_same_names(self):

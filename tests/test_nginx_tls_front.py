@@ -35,10 +35,11 @@ class NginxFrontTests(unittest.TestCase):
             "tv.karaoke.internal",
             "violetina-fleet.internal",
             "wiki.meemoo-fleet.internal",
+            "wiki.violetina-fleet.internal",
             "webui.karaoke.internal",
         ]))
-        # Ten HTTPS app blocks + five HTTPS hub blocks + two loopback-only hub pages.
-        self.assertEqual(len(names), 17)
+        # Ten HTTPS app blocks + six HTTPS hub/wiki blocks + two loopback-only hub pages.
+        self.assertEqual(len(names), 18)
         for f in (ROOT / "deploy/nginx").iterdir():
             self.assertNotIn("PRIVATE KEY", f.read_text())
 
@@ -59,6 +60,7 @@ class NginxFrontTests(unittest.TestCase):
             "tv.karaoke.internal",
             "violetina-fleet.internal",
             "wiki.meemoo-fleet.internal",
+            "wiki.violetina-fleet.internal",
             "webui.karaoke.internal",
         ]))
 
@@ -93,19 +95,22 @@ class DocsSitesTests(unittest.TestCase):
         return CONF[a:b] if b != -1 else CONF[a:]
 
     def test_violetina_needs_a_login_and_karaoke_does_not(self):
-        wiki = self._server_block("wiki.meemoo-fleet.internal")
+        wiki = self._server_block("wiki.violetina-fleet.internal")
         self.assertIn("auth_basic ", wiki)
         self.assertIn("auth_basic_user_file /etc/nginx/htpasswd-docs-violetina;", wiki)
         self.assertIn("root /srv/docs/docs-violetina;", wiki)
         legacy = self._location_block("docs-violetina")
-        self.assertIn("rewrite ^/docs-violetina/(.*)$ https://wiki.meemoo-fleet.internal/$1 permanent;", legacy)
+        self.assertIn("rewrite ^/docs-violetina/(.*)$ https://wiki.violetina-fleet.internal/$1 permanent;", legacy)
         karaoke = self._location_block("docs-karaoke")
         self.assertNotIn("auth_basic", karaoke)
 
     def test_sites_are_static_files_under_srv_docs_named_like_their_prefix(self):
-        wiki = self._server_block("wiki.meemoo-fleet.internal")
+        wiki = self._server_block("wiki.violetina-fleet.internal")
         self.assertIn("root /srv/docs/docs-violetina;", wiki)
         self.assertIn("try_files $uri $uri.html $uri/index.html =404;", wiki)
+        m_wiki = self._server_block("wiki.meemoo-fleet.internal")
+        self.assertIn("root /srv/docs/docs-meemoo;", m_wiki)
+        self.assertIn("try_files $uri $uri.html $uri/index.html =404;", m_wiki)
         karaoke = self._location_block("docs-karaoke")
         self.assertIn("root /srv/docs;", karaoke)
         self.assertIn("try_files $uri $uri.html $uri/index.html =404;", karaoke)
@@ -113,8 +118,10 @@ class DocsSitesTests(unittest.TestCase):
     def test_the_personal_site_does_not_publish_the_other_domains(self):
         cfg = (ROOT / "deploy/docs-sites/violetina/quartz.config.yaml").read_text()
         self.assertRegex(cfg, r"(?m)^    - fleet-wiki\b"); self.assertRegex(cfg, r"(?m)^    - outbox\b")
-        for s in ("karaoke", "violetina"):
-            self.assertIn(f"baseUrl: app.karaoke.internal/docs-{s}", (ROOT / f"deploy/docs-sites/{s}/quartz.config.yaml").read_text())
+        self.assertIn("baseUrl: app.karaoke.internal/docs-karaoke", (ROOT / "deploy/docs-sites/karaoke/quartz.config.yaml").read_text())
+        self.assertIn("baseUrl: wiki.violetina-fleet.internal", (ROOT / "deploy/docs-sites/violetina/quartz.config.yaml").read_text())
+        self.assertIn("baseUrl: wiki.meemoo-fleet.internal", (ROOT / "deploy/docs-sites/meemoo/quartz.config.yaml").read_text())
+        self.assertIn("baseUrl: flight-control.meemoo-fleet.internal/wiki", (ROOT / "deploy/docs-sites/flight-control/quartz.config.yaml").read_text())
 
 
 class VaultRedirectTests(unittest.TestCase):

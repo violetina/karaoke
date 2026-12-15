@@ -7,7 +7,12 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="${WIKI_SITES:-$HOME/wiki-sites}"; ENGINE="${QUARTZ_ENGINE:-$HOME/wiki-web}"
-declare -A CONTENT=([karaoke]="$HOME/wiki-web/content" [violetina]="$HOME/wiki")
+declare -A CONTENT=(
+  [karaoke]="$HOME/wiki-web/content"
+  [violetina]="$HOME/wiki"
+  [meemoo]="/srv/wiki/meemoo"
+  [flight-control]="$HOME/projects/agent-flight-control/docs"
+)
 build() {
   local s="$1" d="$BASE/$1"
   mkdir -p "$d"
@@ -21,4 +26,8 @@ build() {
   sudo rsync -a --delete "$d/public/" "/srv/docs/docs-$s/"
   echo "published $s: $(find "$d/public" -name '*.html' | wc -l) pages -> /srv/docs/docs-$s"
 }
-case "${1:-all}" in all) build karaoke; build violetina;; karaoke|violetina) build "$1";; *) echo "usage: $0 [karaoke|violetina|all]" >&2; exit 2;; esac
+case "${1:-all}" in
+  all) build karaoke; build violetina; build meemoo; build flight-control;;
+  karaoke|violetina|meemoo|flight-control) build "$1";;
+  *) echo "usage: $0 [karaoke|violetina|meemoo|flight-control|all]" >&2; exit 2;;
+esac
