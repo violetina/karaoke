@@ -23,6 +23,7 @@ It combines local music metadata, LRCLIB synced lyrics, optional Whisper transcr
 - [TUI visuals](tui-visuals.md): mood imagery, sentiment arc, rhythm bar and cartwheel.
 - [Modes](modes/index.md): a page per mode — scan, spotify, browse, radio, record, sample.
 - [Cache schema](cache-schema.md): the optional OpenSearch vector index and cache/id conventions.
+- [Concepts & research](concepts/index.md): design notes and measured research — dashboard/mood visualizer, fingerprinting, dead-reckoned sync, RAG grounding, APU inference.
 - [Local cache and stats](local-cache-and-stats.md): PostgreSQL source-of-truth schema, cached lyrics and `make stats`.
 - [Vector search and training plan](archive/vector-search-plan.md): rebuild OpenSearch from PostgreSQL for semantic search, sentiment and timing experiments.
 - [Artist vector retrieval prototype](artist-retrieval-benchmark.md): measured lexical vs kNN vs fused retrieval over the DJ artist cache.
