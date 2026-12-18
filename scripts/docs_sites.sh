@@ -44,8 +44,7 @@ build() {
   cp "$HERE/deploy/docs-sites/$s/quartz.config.yaml" "$d/quartz.config.yaml"
   (cd "$d" && rm -rf public && npx quartz build -d content -o public 2>&1 | tail -2)
   [ -s "$d/public/index.html" ] || { echo "build of $s produced no index.html: not publishing" >&2; exit 1; }
-  sudo install -d -m 755 "/srv/docs/docs-$s"
-  sudo rsync -a --delete "$d/public/" "/srv/docs/docs-$s/"
+  sudo /usr/local/sbin/docs-publish "$s"   # root publish via fixed, allowlisted wrapper (NOPASSWD-able for the auto-publish timer)
   echo "published $s: $(find "$d/public" -name '*.html' | wc -l) pages -> /srv/docs/docs-$s"
 }
 case "${1:-all}" in
