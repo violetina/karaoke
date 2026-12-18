@@ -13,8 +13,30 @@ declare -A CONTENT=(
   [meemoo]="/srv/wiki/meemoo"
   [flight-control]="$HOME/projects/agent-flight-control/docs"
 )
+# Pre-flight: parse every page's frontmatter with gray-matter — the SAME library Quartz uses — so the
+# gate's verdict always matches the build. One invalid block crashes the whole Quartz build with a
+# cryptic stack trace and no filename (and then the site silently stops updating), so fail fast here
+# naming the exact file. Missing frontmatter is fine; dot-dirs (e.g. .staging) and node_modules skipped.
+lint_frontmatter() {
+  NODE_PATH="$ENGINE/node_modules" node -e '
+const fs=require("fs"), path=require("path"), gm=require("gray-matter");
+const bad=[];
+const walk=(d)=>{ for(const e of fs.readdirSync(d,{withFileTypes:true})){
+  if(e.name.startsWith(".")||e.name==="node_modules") continue;
+  const p=path.join(d,e.name);
+  if(e.isDirectory()) walk(p);
+  else if(e.name.endsWith(".md")){ try{ gm(fs.readFileSync(p,"utf8")); }
+    catch(err){ bad.push([p, String(err.message).split("\n")[0]]); } }
+}};
+walk(process.argv[1]);
+if(bad.length){ process.stderr.write("frontmatter lint FAILED — not building (these would crash Quartz):\n");
+  for(const [p,m] of bad) process.stderr.write("  \u2716 "+p+"\n      "+m+"\n");
+  process.exit(1); }
+' "$1"
+}
 build() {
   local s="$1" d="$BASE/$1"
+  lint_frontmatter "${CONTENT[$s]}"
   mkdir -p "$d"
   rsync -a --delete --exclude node_modules --exclude content --exclude public --exclude .git --exclude '*.bak*' \
         --exclude tsconfig.tsbuildinfo --exclude quartz.config.yaml "$ENGINE"/ "$d"/
