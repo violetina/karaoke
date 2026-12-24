@@ -129,3 +129,6 @@ Adding a list is one `Rule` in `RULES` (`src/karaoke/smart_playlists.py`): a
 name starting `Genre: `, `Smart: ` or `Decade: `, a description, and a selector
 returning track ids best first. A new sub-genre list is one line in `SUBGENRES`
 (label plus the tags to match). Shaping, rotation and syncing are shared.
+
+What a list is like (sort, arcs, genres, moods) and the AI tagline and description:
+[Playlist analysis](concepts/playlist-analysis.md).
