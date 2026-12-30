@@ -94,10 +94,10 @@ class OpenSearchAuthTests(unittest.TestCase):
         for u in self.users:
             self.assertIn("{{ ." + u + "_hash }}", tpl); self.assertIn('"' + u + '"', seed)
 
-    def test_a2a_writer_is_limited_to_the_two_fleet_prefixes(self):
+    def test_a2a_writer_is_limited_to_the_fleet_log_prefixes(self):
         roles = yaml.safe_load(self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]["roles.yml"])
         pats = [p for ip in roles["a2a_writer"]["index_permissions"] for p in ip["index_patterns"]]
-        self.assertEqual(sorted(pats), ["a2a-fleet-*", "watch-fleet-*"])
+        self.assertEqual(sorted(pats), ["a2a-fleet-*", "foreman-facts-*", "smith-fleet-*", "watch-fleet-*"])
 
     def test_no_anonymous_access_is_configured(self):
         data = self.es["opensearch-securityconfig"]["spec"]["target"]["template"]["data"]
