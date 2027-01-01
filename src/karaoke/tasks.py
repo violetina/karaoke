@@ -108,6 +108,11 @@ class PostprocessContext:
     # because the library is built from disk and a library-wide chord backfill
     # would re-download files that are already on the drive.
     full: bool = False
+    # Off by default; the default sync path is unchanged by its existence.
+    # When set, sync_lyrics transcribes an isolated vocal stem instead of the
+    # full mix (karaoke.vocal_separation), and is refused for tracks whose
+    # lyrics text is itself a transcription -- see run_sync_logic.
+    transcribe_vocals: bool = False
 
     # Methods for easy serialization/deserialization to/from dict for Celery
     def to_dict(self) -> dict[str, Any]:
@@ -159,6 +164,7 @@ def resolve_track_id(self, payload: dict[str, Any]) -> dict[str, Any]:
     context = PostprocessContext(
         artist=artist, title=title, url=url, cookies_from_browser=cookies,
         full=bool(payload.get("full")),
+        transcribe_vocals=bool(payload.get("transcribe_vocals")),
     )
 
     with localcache.connect() as conn:
@@ -444,7 +450,9 @@ def sync_lyrics(self, context_dict: dict[str, Any]) -> dict[str, Any]:
             context.pending = [p for p in context.pending if p != "sync"]
             return context.to_dict()
         log.info("celery sync_lyrics: %s - %s", context.artist, context.title)
-        if not postprocess_worker.run_sync_logic(context.track_id, context.audio_path, conn):
+        if not postprocess_worker.run_sync_logic(
+                context.track_id, context.audio_path, conn,
+                use_vocals=context.transcribe_vocals):
             from .postprocess_queue import sync_gave_up
 
             row = conn.execute("SELECT plain_lyrics FROM lyrics WHERE track_id = %s"

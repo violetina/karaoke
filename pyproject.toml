@@ -44,6 +44,16 @@ spotify = ["spotipy>=2.24"]
 beats = ["librosa>=0.10", "soundfile>=0.12"]
 youtube = ["yt-dlp>=2024.0"]
 web = ["textual-serve>=1.1"]
+# Vocal separation (karaoke.vocal_separation / the whisper-on-vocals sync
+# option). Deliberately does NOT list demucs or torch/torchaudio here:
+# torch is already installed for sentence-transformers (see the base
+# dependencies above) and pip could replace it while resolving demucs's own
+# torch requirement. The list is what demucs 4.1.0 needs for inference.
+# Install with:
+#
+#     pip install '.[vocals]'
+#     pip install --no-deps 'demucs==4.1.0'
+vocals = ["einops", "huggingface-hub", "julius>=0.2.3", "lameenc>=1.2", "pyyaml", "safetensors", "sphn>=0.1.12", "tqdm"]
 
 [project.scripts]
 karaoke = "karaoke.cli:karaoke_main"

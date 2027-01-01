@@ -279,7 +279,8 @@ def enqueue_if_needed(
 def publish_postprocess_task(artist: str, title: str, url: str = "",
                              include_timings: bool = False,
                              full: bool = False,
-                             steps: Optional[list[str]] = None) -> bool:
+                             steps: Optional[list[str]] = None,
+                             transcribe_vocals: bool = False) -> bool:
     """Publish a track post-processing task to RabbitMQ.
 
     Returns True if successfully published -- or if the song is already in
@@ -299,6 +300,10 @@ def publish_postprocess_task(artist: str, title: str, url: str = "",
     ``steps`` runs exactly those steps, done or not -- a re-run asked for by
     name (the TUI's "P" redoes chords). Without it the chain runs whatever
     :func:`needs_postprocessing` finds missing.
+
+    ``transcribe_vocals`` asks the "sync" step to transcribe an isolated vocal
+    stem instead of the full mix (see karaoke.vocal_separation). Off by
+    default; the default sync path is unchanged by its existence.
     """
     if not (artist or title):
         return False
@@ -309,6 +314,7 @@ def publish_postprocess_task(artist: str, title: str, url: str = "",
         "url": url.strip() if url else "",
         "include_timings": bool(include_timings),
         "full": bool(full),
+        "transcribe_vocals": bool(transcribe_vocals),
     }
     if steps:
         payload["steps"] = list(steps)

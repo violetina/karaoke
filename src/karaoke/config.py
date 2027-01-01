@@ -52,6 +52,7 @@ class Settings:
     kube_context: str
     data_dir: Path
     yt_cache_max_mb: int
+    vocals_cache_max_mb: int
     db_backend: str
     db_url: str
 
@@ -73,6 +74,11 @@ class Settings:
         """Directory holding downloaded YouTube audio (``--youtube --download``)."""
         return self.data_dir / "youtube"
 
+    @property
+    def vocals_dir(self) -> Path:
+        """Directory holding demucs-separated vocal stems, cached by track id."""
+        return self.data_dir / "vocals"
+
     @classmethod
     def load(cls) -> "Settings":
         """Load settings from `.env` plus process environment variables."""
@@ -90,6 +96,10 @@ class Settings:
             kube_context=os.environ.get("KUBE_CONTEXT", "kind-karaoke"),
             data_dir=Path(os.environ.get("KARAOKE_DATA_DIR", str(default_data))).expanduser(),
             yt_cache_max_mb=int(os.environ.get("KARAOKE_YT_CACHE_MAX_MB", "500")),
+            # 5 GB default cap (decision: oldest-used evicted first), same
+            # pattern as the YouTube cache above but its own budget -- a
+            # separated stem is a derived artifact, not the source audio.
+            vocals_cache_max_mb=int(os.environ.get("KARAOKE_VOCALS_CACHE_MAX_MB", "5120")),
             # VESTIGIAL: the backend is no longer selectable. localcache cut
             # over to Postgres unconditionally and reads KARAOKE_PG_URL
             # directly; default is now "postgres".
