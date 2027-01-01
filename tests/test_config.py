@@ -65,3 +65,11 @@ def test_db_backend_postgres_is_recognised(monkeypatch):
     settings = Settings.load()
     assert settings.uses_postgres is True
     assert settings.db_url == "postgresql://karaoke@localhost/karaoke"
+
+
+def test_the_suite_does_not_use_the_real_data_dir():
+    """Tests prune the audio cache, so they must never see the real one."""
+    from karaoke.config import settings
+
+    assert "karaoke-tests-" in settings.data_dir.name
+    assert settings.youtube_dir.parent == settings.data_dir

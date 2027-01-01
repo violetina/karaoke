@@ -1,7 +1,16 @@
+import atexit
 import os
+import shutil
+import tempfile
 
 # Never pick up the developer's rendered OpenBao secrets (src/karaoke/__init__.py loads them): tests must be hermetic.
 os.environ["KARAOKE_SECRETS_ENV"] = "/nonexistent/secrets.env"
+
+# Never touch the real data directory: some tests download audio and then prune the cache, and without a .env the cap
+# is 500 MB, which once deleted most of a 10 GB cache. Set before any karaoke import, because settings load on import.
+_DATA_DIR = tempfile.mkdtemp(prefix="karaoke-tests-")
+atexit.register(shutil.rmtree, _DATA_DIR, ignore_errors=True)
+os.environ["KARAOKE_DATA_DIR"] = _DATA_DIR
 
 import pytest
 import psycopg
