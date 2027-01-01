@@ -9,6 +9,7 @@ namespace: argocd
 resources:
   - namespace.yaml
   - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.3/manifests/core-install.yaml
+  - default-project.yaml   # on a new cluster, apply twice: the first pass only creates its CRD
 
 patches:
   # Let Argo CD build the helmChart-based kustomize bases.
