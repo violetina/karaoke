@@ -7,7 +7,7 @@ every node interface, so `172.30.0.11:30920` reaches OpenSearch from the host.
 
 | Colour | Cluster / node | karaoke-net IP |
 | --- | --- | --- |
-| blue (legacy) | `karaoke` / `karaoke-control-plane` | 172.30.0.11 |
+| blue | `karaoke-blue` / `karaoke-blue-control-plane` | 172.30.0.11 |
 | green | `karaoke-green` / `karaoke-green-control-plane` | 172.30.0.12 |
 | gateway | — | 172.30.0.1 |
 

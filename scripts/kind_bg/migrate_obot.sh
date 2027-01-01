@@ -12,7 +12,6 @@ FROM="${1:?from context}"
 TO="${2:?to context}"
 REPO=/home/tina/karaoke
 BACKUP="/home/tina/karaoke-backups/obot-move-$(date -u +%Y%m%dT%H%M%SZ)"
-DNS_CONF=/etc/dnsmasq.d/karaoke-tls.conf   # source: agent-fleet tofu/host/templates/dnsmasq/karaoke-tls.conf.tftpl
 TUNNEL_ENV="$HOME/.config/obot/tunnel.env"
 
 node_ip() {   # address on the shared `kind` bridge; it changes when a cluster is recreated, so ask docker
@@ -20,12 +19,9 @@ node_ip() {   # address on the shared `kind` bridge; it changes when a cluster i
 }
 TO_IP="$(node_ip "$TO")"
 net_ip() { docker inspect "${1#kind-}-control-plane" -f '{{(index .NetworkSettings.Networks "karaoke-net").IPAddress}}'; }
-FROM_NET="$(net_ip "$FROM")"; TO_NET="$(net_ip "$TO")"
+TO_NET="$(net_ip "$TO")"
 set_dns() {   # the name must move before the tunnel restarts, or the tunnel dials the stopped side
-  sudo sed -i "s|^address=/obot.karaoke.internal/.*|address=/obot.karaoke.internal/$1|" "$DNS_CONF"
-  sudo dnsmasq --test && sudo systemctl restart dnsmasq
-  for _ in $(seq 10); do [ "$(dig +short obot.karaoke.internal @127.0.0.1)" = "$1" ] && return 0; sleep 1; done
-  echo "obot.karaoke.internal does not resolve to $1" >&2; return 1
+  python3 "$HOME/projects/agent-flight-control/infra/move/fleet_move.py" place obot "${1#kind-karaoke-}"
 }
 OUT="$(mktemp -d /home/tina/karaoke-backups/.obot-migrate.XXXXXX)"
 DONE=0; TUNNEL_UPDATED=0
@@ -36,7 +32,7 @@ cleanup() {
     if [ "$TUNNEL_UPDATED" = 0 ]; then
       echo "[obot] failed before tunnel switch; restoring $FROM Obot deployments" >&2
       kubectl --context "$TO" -n obot scale deploy/obot-obot --replicas=0 >/dev/null 2>&1 || true
-      set_dns "$FROM_NET" || true
+      set_dns "$FROM" || true
       kubectl --context "$FROM" -n obot scale deploy/obot-obot --replicas=1 >/dev/null 2>&1 || true
       kubectl --context "$FROM" -n obot-mcp scale deploy/sms1obot-mcp-server --replicas=1 >/dev/null 2>&1 || true
     else
@@ -55,7 +51,6 @@ if [ "$(kubectl --context "$TO" -n obot get deploy/obot-obot -o jsonpath='{.spec
   echo "Obot is already running on the target; abort" >&2; exit 2
 fi
 [ -f "$TUNNEL_ENV" ] || { echo "missing $TUNNEL_ENV" >&2; exit 2; }
-grep -q '^address=/obot.karaoke.internal/' "$DNS_CONF" || { echo "no obot line in $DNS_CONF" >&2; exit 2; }
 kubectl --context "$TO" -n karaoke exec deploy/postgres -- pg_isready -q -h 172.18.0.1 -p 5432 \
   || { echo "$TO cannot reach Obot's database on 172.18.0.1:5432" >&2; exit 2; }
 
@@ -141,8 +136,8 @@ curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "http://$TO_IP:30080/api
   || { echo "Obot does not answer on $TO_IP:30080" >&2; exit 1; }
 curl -fsS --retry 5 --retry-delay 2 --retry-all-errors "http://$TO_NET:30080/api/healthz" >/dev/null
 
-say "pointing obot.karaoke.internal at $TO_NET (make the same change in the agent-fleet tofu template)"
-set_dns "$TO_NET"
+say "pointing obot.karaoke.internal at $TO_NET"
+set_dns "$TO"
 
 say "restarting the host tunnel"
 python3 - "$TUNNEL_ENV" "$TO_IP" <<'PY'

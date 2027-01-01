@@ -10,18 +10,20 @@ Sections 1 to 8 are the older procedure and its history. Where they differ from 
 | --- | --- | --- |
 | kind context | `kind-karaoke-blue` | `kind-karaoke-green` |
 | Kubernetes | v1.37.0 | v1.37.0 |
-| network plugin | Cilium 1.20.6, no kube-proxy | kindnet, kube-proxy |
+| network plugin | Cilium 1.20.6, no kube-proxy | the same |
+| built by | the older script | OpenTofu, `agent-flight-control/infra/clusters` |
 | address on `karaoke-net` | `172.30.0.11` | `172.30.0.12` |
 | address on the `kind` bridge | `172.18.0.4` | `172.18.0.2` |
-| pod range | `10.245.0.0/16` | `10.244.0.0/16` |
-| karaoke, OpenSearch, Argo Events, External Secrets | live | running, data as of the switch |
+| pod range | `10.245.0.0/16` | `10.246.0.0/16` |
+| karaoke, OpenSearch, Argo Events, External Secrets | live | running, data copied from blue 2027-01-01 15:00 |
 | agent and model proxy | running | running |
-| Puppet sandbox (namespace `puppet-dev`, from agent-flight-control) | running | not deployed |
-| fleet log shippers | running | not deployed |
-| Obot and its MCP server | not deployed | running |
+| Puppet sandbox (namespace `puppet-dev`, from agent-flight-control) | running | stopped copy |
+| fleet log shippers | running | running |
+| Obot and its MCP server | running (moved 2027-01-01) | not deployed |
 | Argo CD | not installed | running |
 
-**Do not delete green yet**: Obot and Argo CD only exist there.
+Green was deleted and rebuilt from nothing on 2027-01-01. Backup of the old one: `karaoke-backups/pre-delete-green-20270101T134657Z` and
+`kind-data/karaoke-green.old-20270101`. Only Argo CD runs just on green.
 
 These two clusters are meant to carry all local Kubernetes work: no extra kind clusters. The former `puppet-dev` cluster was
 merged into them on 2027-01-01; Agent Smith (`kind-v1.32.0-blue`) is next.
@@ -32,7 +34,7 @@ merged into them on 2027-01-01; Agent Smith (`kind-v1.32.0-blue`) is next.
 workstation
   dnsmasq   *.active.karaoke.internal  -> 172.30.0.11 (blue)      /etc/dnsmasq.karaoke-hosts, written by hosts.py
             *.standby.karaoke.internal -> 172.30.0.12 (green)
-            obot.karaoke.internal      -> 172.30.0.12 (green)     fixed line, /etc/dnsmasq.d/karaoke-tls.conf
+            obot.karaoke.internal      -> 172.30.0.11 (blue)      /etc/dnsmasq.fleet-hosts, written by fleet_move.py
   OpenBao   172.30.0.1:8200   <- pods of both colours (External Secrets, model proxy)
   Postgres  172.18.0.1:5432   <- Obot (its database is on the host)
 
@@ -48,9 +50,9 @@ smith-net   172.31.0.0/24:  Agent Smith (.11), a separate cluster
 | 30567, 30156 | RabbitMQ, its management | both |
 | 30800 | karaoke API | both |
 | 30601 | Dashboards | both |
-| 8080 | gateway by hostname (`api.`, `os.`, `mq.`, `dash.`) | blue |
-| 30080 | Obot | green |
-| 30131 | agent (A2A) | green |
+| 8080 | gateway by hostname (`api.`, `os.`, `mq.`, `dash.`) | both |
+| 30080 | Obot | blue |
+| 30131 | agent (A2A) | both |
 
 - Host programs use the `active` names, so a switch moves them without a config change.
 - Per-colour names (`os.blue…`, `mq.green…`) never move.
@@ -74,12 +76,11 @@ you -> localhost:9131 -> agent.sh forward -> node:30131 -> agent pod (gVisor) ->
 - The agent has no DNS: `hostAliases` pins `model-proxy` to the service address `10.96.77.10`.
 - gVisor is per pod (`runtimeClassName: gvisor`) and installed per node: `./gvisor.sh install <context>`.
 - `kubectl port-forward` does not work to a gVisor pod; `agent.sh forward` goes through the node port.
-- The policies are plain `NetworkPolicy`. On green kindnet enforces them and lets traffic through if it stops; on Cilium they stay blocked.
-- Smoke test: `./agent.sh smoke kind-karaoke-green` (passed 2026-12-28, after the switch).
+- The policies are plain `NetworkPolicy`, enforced by Cilium: if it stops, what was blocked stays blocked.
+- Smoke test: `./agent.sh smoke kind-karaoke-green` (passed 2027-01-01 on the rebuilt green).
 
 **Careful:** without a context `agent.sh` follows the active colour, so it now points at blue. `agent.sh down` on either colour also deletes the OpenBao role both would use.
 
-Moving the agent to blue (not tested): `./agent.sh up kind-karaoke-blue`, then `./agent.sh smoke kind-karaoke-blue`.
 
 ## Prerequisites
 
@@ -241,28 +242,31 @@ One-off backup taken 2026-12-11 before retiring blue: `/home/tina/karaoke-backup
 - Always pass an explicit `--context`; two clusters make a wrong-context apply easy.
 - Long-lived clients keep the old IP after a DNS flip; restart `karaoke.target`.
 
-## Blue with Cilium (built and switched to 2026-12-28)
-
-`make kind-create COLOR=blue` runs `scripts/kind_bg/create_cilium.sh`: no kindnet, no kube-proxy, Cilium 1.20.6 from
-`deploy/kind/cilium-values.yaml`, Gateway API CRDs. Then:
+## Green from scratch (done 2027-01-01; blue works the same way)
 
 ```bash
-/home/tina/projects/agent-kind/src/agent-kind-000/gvisor.sh install kind-karaoke-blue    # only for gVisor pods
-K=~/.config/karaoke; c=kind-karaoke-blue
+make kind-create COLOR=green      # OpenTofu: cluster, address, Cilium, Gateway, gVisor; ends with 14 checks
+# karaoke-api:dev not on the host? Copy it from the other node:
+docker exec karaoke-blue-control-plane ctr -n k8s.io images export --platform linux/amd64 - docker.io/library/karaoke-api:dev \
+  | docker exec -i karaoke-green-control-plane ctr -n k8s.io images import -
+
+K=~/.config/karaoke; c=kind-karaoke-green
 kubectl --context $c create namespace external-secrets
+kubectl --context $c create namespace obot
 kubectl --context $c -n external-secrets create secret generic vault-approle-eso \
   --from-file=role-id=$K/eso-role-id --from-file=secret-id=$K/eso-secret-id
-kubectl --context $c create namespace obot
-kubectl kustomize --enable-helm deploy/kustomize/overlays/blue | kubectl --context $c apply --server-side -f -
-# run the last line again once the external-secrets webhook is Ready: the first pass misses the custom resources
+kubectl kustomize --enable-helm deploy/kustomize/overlays/green | kubectl --context $c apply --server-side -f -
+# repeat the last line once the external-secrets webhook is Ready: the first pass misses the custom resources
+
+~/projects/agent-kind/src/agent-kind-000/agent.sh up $c                                        # agent and model proxy
+~/meemoo/agent-fleet/deploy/fleet-log-shipper/scripts/make-bao-approle.sh $c                   # then apply both shipper overlays
+bash scripts/kind_bg/switch.sh --to green --rehearse                                           # copy the data, switch nothing
 ```
 
-The blue overlay adds a gateway on port 8080 of the node, by hostname: `api.`, `os.`, `mq.` and `dash.` under
-`blue.karaoke.internal` and `active.karaoke.internal`. NodePorts stay as they were.
+Argo CD: see section 2. The Gateway itself belongs to the cluster; `overlays/<colour>/gateway` holds only karaoke's routes. A rehearsal while
+the app runs reports small count differences for what was written meanwhile.
 
-Not done yet: Argo CD on blue (its apps read `main` on GitHub), the agent, and Obot. `migrate_obot.sh
-kind-karaoke-green kind-karaoke-blue` moves Obot (not run); then the fixed `obot.karaoke.internal` line in dnsmasq must
-point at `172.30.0.11` (change it in `agent-fleet/tofu/host`).
+Network, names and security of the whole platform: flight-control wiki, page `platform-network`.
 
 ## OpenSearch snapshots
 
