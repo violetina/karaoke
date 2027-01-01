@@ -90,6 +90,8 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: external-secrets
+  syncPolicy:
+    syncOptions: [ServerSideApply=true]   # its CRDs are too big for the annotation client-side apply writes
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

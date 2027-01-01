@@ -20,10 +20,10 @@ Sections 1 to 8 are the older procedure and its history. Where they differ from 
 | Puppet sandbox (namespace `puppet-dev`, from agent-flight-control) | running | stopped copy |
 | fleet log shippers | running | running |
 | Obot and its MCP server | running (moved 2027-01-01) | not deployed |
-| Argo CD | not installed | running |
+| Argo CD | running (since 2027-01-01) | running |
 
 Green was deleted and rebuilt from nothing on 2027-01-01. Backup of the old one: `karaoke-backups/pre-delete-green-20270101T134657Z` and
-`kind-data/karaoke-green.old-20270101`. Only Argo CD runs just on green.
+`kind-data/karaoke-green.old-20270101`.
 
 These two clusters are meant to carry all local Kubernetes work: no extra kind clusters. The former `puppet-dev` cluster was
 merged into them on 2027-01-01; Agent Smith (`kind-v1.32.0-blue`) is next.
@@ -126,7 +126,7 @@ kubectl kustomize --enable-helm deploy/kustomize/overlays/green >/dev/null
 Argo CD is installed in **each** cluster in core mode, managing only itself:
 
 ```bash
-kubectl --context <ctx> apply --server-side --force-conflicts -k deploy/argocd/base
+kubectl --context <ctx> apply --server-side --force-conflicts -k deploy/argocd/base   # on a new cluster: run it twice
 kubectl config set-context argocd-<colour> --cluster=<ctx> --user=<ctx> --namespace=argocd
 argocd login --core --kube-context argocd-<colour> --config ~/.config/argocd/<colour>-core.config
 kubectl --context <ctx> apply -k deploy/argocd/apps/<colour>
@@ -134,6 +134,9 @@ argocd --core --kube-context argocd-<colour> --config ~/.config/argocd/<colour>-
 ```
 
 The core CLI needs a kube context whose namespace is `argocd`. Sync is **manual** (`argocd app sync <name>`); no self-heal yet. `argo-events-*` is intentionally left OutOfSync because its upstream diff is larger than tracking annotations.
+
+On a new cluster every app starts `OutOfSync`: the overlay was applied by hand, so Argo CD's tracking label is missing. Check `app diff`, then
+`app sync` each app except `argo-events-*`. Done on both clusters on 2027-01-01; no pod restarted.
 
 ## 3. Restore test (gate)
 

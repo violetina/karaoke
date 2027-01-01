@@ -1,6 +1,6 @@
-# Argo CD Applications for the legacy (blue) kind cluster.
+# Argo CD Applications for the blue kind cluster.
 # One Argo CD per cluster, managing only itself. Sync is deliberately MANUAL:
-# `argocd --core --kube-context kind-karaoke app sync <name>`.
+# `argocd --core --kube-context kind-karaoke-blue app sync <name>`.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -72,3 +72,41 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: default
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-secrets-blue
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: karaoke
+    karaoke.color: blue
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/violetina/karaoke.git
+    targetRevision: main
+    path: deploy/kustomize/overlays/blue/external-secrets
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-secrets
+  syncPolicy:
+    syncOptions: [ServerSideApply=true]   # its CRDs are too big for the annotation client-side apply writes
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-secrets-store-blue
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: karaoke
+    karaoke.color: blue
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/violetina/karaoke.git
+    targetRevision: main
+    path: deploy/kustomize/overlays/blue/external-secrets-store
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-secrets
