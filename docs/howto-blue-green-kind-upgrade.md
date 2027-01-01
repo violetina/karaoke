@@ -4,7 +4,7 @@ This is the runbook for rebuilding or upgrading the local karaoke kind cluster w
 
 Sections 1 to 8 are the older procedure and its history. Where they differ from "Current layout", "Network setup", "Blue with Cilium" or "OpenSearch snapshots", those four are right.
 
-## Current layout (checked 2026-12-28)
+## Current layout (checked 2027-01-01)
 
 | Item | Blue (active) | Green (standby) |
 | --- | --- | --- |
@@ -15,11 +15,16 @@ Sections 1 to 8 are the older procedure and its history. Where they differ from 
 | address on the `kind` bridge | `172.18.0.4` | `172.18.0.2` |
 | pod range | `10.245.0.0/16` | `10.244.0.0/16` |
 | karaoke, OpenSearch, Argo Events, External Secrets | live | running, data as of the switch |
-| agent and model proxy | not deployed | running |
+| agent and model proxy | running | running |
+| Puppet sandbox (namespace `puppet-dev`, from agent-flight-control) | running | not deployed |
+| fleet log shippers | running | not deployed |
 | Obot and its MCP server | not deployed | running |
 | Argo CD | not installed | running |
 
-**Do not delete green yet**: the agent and Obot only exist there.
+**Do not delete green yet**: Obot and Argo CD only exist there.
+
+These two clusters are meant to carry all local Kubernetes work: no extra kind clusters. The former `puppet-dev` cluster was
+merged into them on 2027-01-01; Agent Smith (`kind-v1.32.0-blue`) is next.
 
 ## Network setup
 
@@ -52,7 +57,7 @@ smith-net   172.31.0.0/24:  Agent Smith (.11), a separate cluster
 - Do **not** edit `/etc/dnsmasq.d/kind.conf`; another tool owns it. The host's dnsmasq and nginx files are managed with OpenTofu in `agent-fleet/tofu/host`.
 - The API servers listen on `127.0.0.1` only. Node ports are on the docker bridges, not on the LAN.
 
-## Agents in the cluster (on green)
+## Agents in the cluster (on both colours)
 
 Code: `~/projects/agent-kind/src/agent-kind-000` (`agent.sh`, `gvisor.sh`).
 
