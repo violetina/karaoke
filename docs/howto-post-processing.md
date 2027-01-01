@@ -70,6 +70,26 @@ The chain also computes the music video's lyrics offset against the audio upload
 
 ---
 
+## Whisper, optionally on isolated vocals
+
+`POST /api/backstage/track/{track_id}/whisper` re-runs just the sync step with Whisper.
+Passing `?use_vocals=true` separates the vocals first (via the optional `demucs`
+dependency, see `pyproject.toml`'s `vocals` extra) and transcribes that isolated stem
+instead of the full mix, labelling the result `whisper_aligned_vocals`. It is refused,
+before anything is queued, for a track whose lyrics text is itself a transcription
+(`librarysearch.is_transcribed`) — there would be no real words left to time.
+`GET /api/backstage/track/{track_id}/vocals` reports whether a separated stem is already
+cached (size, last-modified), without separating anything or serving audio.
+
+Separated stems are cached under `vocals_dir` (next to the YouTube audio cache, see
+`karaoke.config.Settings`), capped at 5 GB by default and evicted oldest-used first. Only
+one separation runs at a time across the whole Celery worker (a cross-process lock, not
+just a thread lock, since the worker runs multiple OS processes) — there's no time limit
+on it yet; see `scripts/bench_vocals_align.py` for the read-only benchmark that measures
+seconds-per-track before one gets picked.
+
+---
+
 ## Architecture
 
 ```

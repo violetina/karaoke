@@ -30,6 +30,12 @@ def test_whisper_aligned_is_not_a_guess():
     assert is_transcribed("whisper_aligned") is False
 
 
+def test_whisper_aligned_vocals_is_not_a_guess():
+    """Same promise as whisper_aligned -- real words, Whisper timings -- just
+    timed against an isolated vocal stem instead of the full mix."""
+    assert is_transcribed("whisper_aligned_vocals") is False
+
+
 def test_real_sources_are_not_guesses():
     for source in ("lrclib", "ytmusic_panel_lyricfind",
                    "youtube_caption_manual_en_synced", ""):
@@ -92,6 +98,13 @@ def test_whisper_aligned_lyrics_are_not_penalised():
     aligned = score_row(_row(title="x", artist="y",
                              lyrics_source="whisper_aligned"), "disobey")[0]
     assert aligned == plain
+
+
+def test_whisper_aligned_vocals_lyrics_are_not_penalised():
+    plain = score_row(_row(title="x", artist="y"), "disobey")[0]
+    vocals = score_row(_row(title="x", artist="y",
+                            lyrics_source="whisper_aligned_vocals"), "disobey")[0]
+    assert vocals == plain
 
 
 def test_a_title_match_still_beats_a_guessed_lyric_match():

@@ -197,7 +197,8 @@ def run_timings_logic(track_id: int, conn, cookies_from_browser: Optional[str]) 
         return "error"
 
 
-def run_sync_logic(track_id: int, audio_path: Path, conn) -> bool:
+def run_sync_logic(track_id: int, audio_path: Path, conn, *,
+                   use_vocals: bool = False) -> bool:
     """Give plain lyrics a rhythm, by aligning them to a transcription.
 
     Whisper is here for **timing only**. Its words on sung audio are
@@ -207,6 +208,13 @@ def run_sync_logic(track_id: int, audio_path: Path, conn) -> bool:
     upgrade_timings.upgrade_track follows for captions, and what makes the
     player's own lyrics panel useful: it has the words and no timings, and
     Whisper has the reverse.
+
+    ``use_vocals`` (off by default; the path below it is unchanged from
+    before it existed) transcribes an isolated vocal stem instead of the full
+    mix, via :func:`karaoke.vocal_separation.get_or_create_vocals`. It is
+    refused -- no separation attempted -- when the existing lyrics text is
+    itself a Whisper transcription (``librarysearch.is_transcribed``): there
+    would be no *real* words left to time, only a guess timed more precisely.
     """
     from .lyric_align import align_lines
     from .lyrics import parse_lrc
@@ -225,10 +233,15 @@ def run_sync_logic(track_id: int, audio_path: Path, conn) -> bool:
     # search; stamping it onto a track whose words are themselves a Whisper
     # guess would launder the guess into evidence and lose the "(guessed)"
     # label. Timing a transcription makes it singable, not corroborated.
+    # `whisper_aligned_vocals` makes the same promise -- real words, Whisper
+    # timings -- off an isolated vocal stem instead of the full mix;
+    # is_transcribed does not know that label either, so it is never
+    # penalised as a guess (see the refusal below for the other half of that
+    # same rule: a vocals run is not offered when there are no real words).
     from .librarysearch import is_transcribed
 
-    synced_source = ("whisper_synced" if is_transcribed(row["source"] or "")
-                     else "whisper_aligned")
+    transcribed = is_transcribed(row["source"] or "")
+    synced_source = "whisper_synced" if transcribed else "whisper_aligned"
 
     dur = None
     try:
@@ -271,6 +284,19 @@ def run_sync_logic(track_id: int, audio_path: Path, conn) -> bool:
     except Exception:
         log.warning("postprocess: fetch_lrclib failed for track %s", track_id, exc_info=True)
 
+    if use_vocals:
+        if transcribed:
+            log.warning(
+                "postprocess: refusing vocals sync for track %s: its lyrics "
+                "text is itself a Whisper transcription, not a real source",
+                track_id)
+            record_sync_failure(
+                track_id, plain,
+                "vocals sync needs real lyrics text, not a transcription",
+                conn)
+            return False
+        synced_source = "whisper_aligned_vocals"
+
     try:
         # Tell Whisper the language rather than letting it detect one from the
         # opening of the audio, which on music is regularly an instrumental
@@ -284,7 +310,14 @@ def run_sync_logic(track_id: int, audio_path: Path, conn) -> bool:
         language = detect_language(plain)
         if language:
             log.info("postprocess: transcribing track %s as %s", track_id, language)
-        words = transcribe_to_words(str(audio_path), text=plain, language=language)
+
+        transcribe_path = audio_path
+        if use_vocals:
+            from .vocal_separation import get_or_create_vocals
+
+            transcribe_path = get_or_create_vocals(track_id, audio_path)
+            log.info("postprocess: transcribing separated vocals for track %s", track_id)
+        words = transcribe_to_words(str(transcribe_path), text=plain, language=language)
         # track_analysis is created on demand, so the join below raises rather
         # than simply finding no tempo on a database that has never stored one.
         track_analysis.ensure_schema(conn)

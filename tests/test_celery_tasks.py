@@ -71,6 +71,45 @@ def test_publish_passes_named_steps(monkeypatch):
     assert sent[0]["steps"] == ["chords"] and sent[0]["full"] is True
 
 
+def test_publish_passes_transcribe_vocals(monkeypatch):
+    """Off by default; threaded into the payload only when a caller asks."""
+    sent = []
+    monkeypatch.setattr(q, "orchestrator", lambda: "celery")
+    monkeypatch.setattr(tasks, "enqueue_postprocess", lambda p: sent.append(p) or "id")
+
+    assert q.publish_postprocess_task("A", "B", full=True, steps=["sync"])
+    assert sent[-1]["transcribe_vocals"] is False
+
+    assert q.publish_postprocess_task("A", "B", full=True, steps=["sync"],
+                                      transcribe_vocals=True)
+    assert sent[-1]["transcribe_vocals"] is True
+
+
+def test_resolve_track_id_threads_transcribe_vocals_into_the_context(monkeypatch):
+    monkeypatch.setattr(localcache, "find_track_id", MagicMock(return_value=123))
+    monkeypatch.setattr(localcache, "find_track_by_url", MagicMock(return_value=None))
+    monkeypatch.setattr(localcache, "extract_youtube_id", MagicMock(return_value="video_id"))
+    monkeypatch.setattr(q, "needs_postprocessing", MagicMock(return_value=[]))
+    monkeypatch.setattr(localcache, "connect", MagicMock())
+
+    payload = {"artist": "A", "title": "B", "url": "http://youtube.com/v1",
+               "full": True, "steps": ["sync"], "transcribe_vocals": True}
+    context = PostprocessContext.from_dict(tasks.resolve_track_id.run(payload))
+    assert context.transcribe_vocals is True
+
+
+def test_resolve_track_id_defaults_transcribe_vocals_to_false(monkeypatch):
+    monkeypatch.setattr(localcache, "find_track_id", MagicMock(return_value=123))
+    monkeypatch.setattr(localcache, "find_track_by_url", MagicMock(return_value=None))
+    monkeypatch.setattr(localcache, "extract_youtube_id", MagicMock(return_value="video_id"))
+    monkeypatch.setattr(q, "needs_postprocessing", MagicMock(return_value=[]))
+    monkeypatch.setattr(localcache, "connect", MagicMock())
+
+    payload = {"artist": "A", "title": "B", "url": "http://youtube.com/v1", "full": True}
+    context = PostprocessContext.from_dict(tasks.resolve_track_id.run(payload))
+    assert context.transcribe_vocals is False
+
+
 def test_resolve_track_id_not_found():
     mock_find_track_id = MagicMock(return_value=None)
     mock_find_track_by_url = MagicMock(return_value=None)
@@ -263,7 +302,24 @@ def test_sync_lyrics_success(monkeypatch, tmp_path):
     result = tasks.sync_lyrics.run(context.to_dict())
 
     assert result == context.to_dict()
-    mock_run_sync_logic.assert_called_once_with(context.track_id, context.audio_path, ANY)
+    mock_run_sync_logic.assert_called_once_with(context.track_id, context.audio_path, ANY,
+                                                use_vocals=False)
+
+def test_sync_lyrics_passes_transcribe_vocals_through(monkeypatch, tmp_path):
+    """Off by default (above); on request, threaded straight into run_sync_logic."""
+    (tmp_path / "audio.mp3").write_bytes(b"x")
+    mock_run_sync_logic = MagicMock(return_value=True)
+    monkeypatch.setattr(postprocess_worker, "run_sync_logic", mock_run_sync_logic)
+    monkeypatch.setattr(localcache, "connect", _conn_with_row(None))
+
+    context = PostprocessContext(
+        artist="A", title="B", url="http://youtube.com/vid1", track_id=1,
+        audio_path=tmp_path / "audio.mp3", pending=["sync"], transcribe_vocals=True,
+    )
+    tasks.sync_lyrics.run(context.to_dict())
+
+    mock_run_sync_logic.assert_called_once_with(context.track_id, context.audio_path, ANY,
+                                                use_vocals=True)
 
 def test_sync_lyrics_failure(monkeypatch, tmp_path):
     (tmp_path / "audio.mp3").write_bytes(b"x")  # steps now check the file exists
@@ -476,7 +532,8 @@ def test_asking_for_timings_puts_the_upgrade_back_in_order(monkeypatch):
 def test_enqueue_postprocess_uses_orchestrator(monkeypatch):
     with patch.object(tasks.postprocess_track, "delay", return_value=MagicMock(id="task-id-123")) as mock_delay:
         payload = {"artist": "Test", "title": "Song", "url": "http://example.com",
-                   "include_timings": False, "full": False, "claimed": True}
+                   "include_timings": False, "full": False, "transcribe_vocals": False,
+                   "claimed": True}
         monkeypatch.setenv("KARAOKE_ORCHESTRATOR", "celery") # Ensure celery path is taken
         monkeypatch.setattr(localcache, "connect", MagicMock())  # claim is stubbed; no DB
         task_id = q.publish_postprocess_task("Test", "Song", "http://example.com")

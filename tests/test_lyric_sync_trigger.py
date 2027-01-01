@@ -244,3 +244,96 @@ def test_run_sync_logic_upgrades_via_online_lyrics_without_whisper(conn, monkeyp
     assert "[00:01.00] online line 1" in row["synced_lyrics"]
     assert row["source"] == "lrclib"
 
+
+# -- use_vocals: transcribing an isolated vocal stem ---------------------
+
+def test_use_vocals_transcribes_the_separated_stem(conn, monkeypatch, tmp_path):
+    """use_vocals=True hands the separated stem to Whisper, not the mix, and
+    labels the result whisper_aligned_vocals -- the same promise as
+    whisper_aligned (real words, Whisper timings), just off a cleaner signal.
+    """
+    from karaoke import postprocess_worker as pw
+
+    audio_path = tmp_path / "audio.webm"
+    vocals_path = tmp_path / "vocals-1.wav"
+    seen_paths = []
+
+    def fake_transcribe(path, text=None, **kwargs):
+        seen_paths.append(path)
+        return []
+
+    monkeypatch.setattr("karaoke.whisper_sync.transcribe_to_words", fake_transcribe)
+
+    def _aligned(lines, words, total_duration=None, bpm=None, report=None):
+        if report is not None:
+            report.update(lines=len(lines), anchored=len(lines),
+                          longest_gap_s=1.0, unanchored_fraction=0.0)
+        return [(0.0, "one line"), (5.0, "two line")]
+
+    monkeypatch.setattr("karaoke.lyric_align.align_lines", _aligned)
+
+    calls = []
+
+    def fake_get_or_create_vocals(track_id, audio_path_arg):
+        calls.append((track_id, audio_path_arg))
+        return vocals_path
+
+    monkeypatch.setattr("karaoke.vocal_separation.get_or_create_vocals",
+                        fake_get_or_create_vocals)
+
+    assert pw.run_sync_logic(1, audio_path, conn, use_vocals=True) is True
+    assert calls == [(1, audio_path)]
+    assert seen_paths == [str(vocals_path)]       # Whisper saw the stem, not the mix
+    row = conn.execute("SELECT synced_lyrics, source FROM lyrics"
+                       " WHERE track_id = 1").fetchone()
+    assert "one line" in row["synced_lyrics"]
+    assert row["source"] == "whisper_aligned_vocals"
+
+
+def test_use_vocals_is_refused_for_a_transcription(conn, monkeypatch, tmp_path):
+    """No real words to time -- separation is refused, not attempted."""
+    from karaoke import postprocess_queue
+    from karaoke import postprocess_worker as pw
+
+    conn.execute("UPDATE lyrics SET source = 'whisper' WHERE track_id = 1")
+    conn.commit()
+
+    monkeypatch.setattr(
+        "karaoke.vocal_separation.get_or_create_vocals",
+        lambda *a, **k: pytest.fail("vocals must not be separated for a transcription"),
+    )
+    monkeypatch.setattr(
+        "karaoke.whisper_sync.transcribe_to_words",
+        lambda *a, **k: pytest.fail("Whisper must not run for a refused request"),
+    )
+
+    assert pw.run_sync_logic(1, tmp_path / "audio.webm", conn, use_vocals=True) is False
+    row = conn.execute("SELECT synced_lyrics FROM lyrics WHERE track_id = 1").fetchone()
+    assert not row["synced_lyrics"]
+    assert postprocess_queue.sync_gave_up(1, "one line\ntwo line", conn) is True
+
+
+def test_default_path_is_unchanged_by_the_vocals_option(conn, monkeypatch, tmp_path):
+    """use_vocals defaults to False: behaviour must be identical to before the
+    option existed, including never importing vocal_separation at all."""
+    import sys
+
+    from karaoke import postprocess_worker as pw
+
+    monkeypatch.setattr("karaoke.whisper_sync.transcribe_to_words",
+                        lambda path, text=None, **kwargs: [])
+
+    def _aligned(lines, words, total_duration=None, bpm=None, report=None):
+        if report is not None:
+            report.update(lines=len(lines), anchored=len(lines),
+                          longest_gap_s=1.0, unanchored_fraction=0.0)
+        return [(0.0, "one line"), (5.0, "two line")]
+
+    monkeypatch.setattr("karaoke.lyric_align.align_lines", _aligned)
+    monkeypatch.delitem(sys.modules, "karaoke.vocal_separation", raising=False)
+
+    assert pw.run_sync_logic(1, tmp_path / "audio.webm", conn) is True
+    assert "karaoke.vocal_separation" not in sys.modules
+    row = conn.execute("SELECT source FROM lyrics WHERE track_id = 1").fetchone()
+    assert row["source"] == "whisper_aligned"
+

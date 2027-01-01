@@ -1170,18 +1170,39 @@ async def backstage_reprocess_track(track_id: int):
 
 
 @app.post("/api/backstage/track/{track_id}/whisper")
-async def backstage_whisper_track(track_id: int):
-    """Force just the lyric-sync step to re-run (the TUI's 'try Whisper' action)."""
+async def backstage_whisper_track(track_id: int, use_vocals: bool = False):
+    """Force just the lyric-sync step to re-run (the TUI's 'try Whisper' action).
+
+    ``use_vocals`` asks Whisper to transcribe an isolated vocal stem (demucs)
+    instead of the full mix. Refused up front, without queuing anything, when
+    the track's lyrics text is itself a Whisper transcription -- there would
+    be no real words left to time. Nothing heavy (no separation, no audio
+    access) runs inside this request; the check is a single lyrics-row read.
+    """
     import anyio
     from . import localcache, postprocess_queue
+    from .librarysearch import is_transcribed
 
     def work():
         with localcache.connect() as conn:
             artist, title, url = _resolve_artist_title_url(track_id, "", "", "", conn)
             if not (artist and title):
                 return {"status": "error", "message": "track not found"}
+            if use_vocals:
+                row = conn.execute(
+                    "SELECT source FROM lyrics WHERE track_id = %s"
+                    " AND kind = 'approved'", (track_id,)).fetchone()
+                source = (row["source"] if row else None) or ""
+                if is_transcribed(source):
+                    return {
+                        "status": "refused",
+                        "artist": artist, "title": title,
+                        "message": ("Vocals sync needs real lyrics text; this "
+                                    "track's text is itself a transcription."),
+                    }
             ok = postprocess_queue.publish_postprocess_task(
                 artist, title, url, full=True, steps=["sync"],
+                transcribe_vocals=use_vocals,
             )
             return {
                 "status": "queued" if ok else "error",
@@ -1193,6 +1214,35 @@ async def backstage_whisper_track(track_id: int):
         return await anyio.to_thread.run_sync(work)
     except Exception as e:
         _log.warning("backstage_whisper_track failed: %s", e)
+        return {"status": "error", "error": str(e)}
+
+
+@app.get("/api/backstage/track/{track_id}/vocals")
+async def backstage_vocals_status(track_id: int):
+    """Report whether a separated-vocals stem is cached for this track.
+
+    Read-only and cheap: a single stat() call, no separation and no audio
+    handed back (there is deliberately no download endpoint for this file).
+    """
+    import anyio
+    from . import vocal_separation
+
+    def work():
+        path = vocal_separation.vocals_cache_path(track_id)
+        if not path.is_file():
+            return {"status": "absent", "track_id": track_id}
+        st = path.stat()
+        return {
+            "status": "cached",
+            "track_id": track_id,
+            "bytes": st.st_size,
+            "modified": st.st_mtime,
+        }
+
+    try:
+        return await anyio.to_thread.run_sync(work)
+    except Exception as e:
+        _log.warning("backstage_vocals_status failed: %s", e)
         return {"status": "error", "error": str(e)}
 
 
