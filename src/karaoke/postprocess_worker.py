@@ -290,10 +290,8 @@ def run_sync_logic(track_id: int, audio_path: Path, conn, *,
                 "postprocess: refusing vocals sync for track %s: its lyrics "
                 "text is itself a Whisper transcription, not a real source",
                 track_id)
-            record_sync_failure(
-                track_id, plain,
-                "vocals sync needs real lyrics text, not a transcription",
-                conn)
+            # Not recorded in sync_failures: that would also stop the normal
+            # sync, which does accept transcribed text.
             return False
         synced_source = "whisper_aligned_vocals"
 

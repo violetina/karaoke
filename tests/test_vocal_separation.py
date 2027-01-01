@@ -218,3 +218,32 @@ def test_get_or_create_vocals_releases_the_lock_even_on_failure(tmp_path, monkey
     lock = ProcessLock("demucs-separation")
     assert lock.acquire(blocking=False) is True
     lock.release()
+
+
+def test_separation_writes_through_a_name_demucs_accepts(tmp_path, monkeypatch):
+    """demucs.save_audio picks the format from the suffix and rejects others."""
+    import sys
+    import types
+
+    def save_audio(wav, path, samplerate):
+        if not path.endswith((".wav", ".mp3", ".flac")):
+            raise ValueError(f"Invalid suffix for path: {path}")
+        with open(path, "wb") as f:
+            f.write(wav)
+
+    api = types.ModuleType("demucs.api")
+    api.save_audio = save_audio
+    monkeypatch.setitem(sys.modules, "demucs", types.ModuleType("demucs"))
+    monkeypatch.setitem(sys.modules, "demucs.api", api)
+
+    class Separator:
+        samplerate = 44100
+
+        def separate_audio_file(self, path):
+            return None, {"vocals": b"voice"}
+
+    monkeypatch.setattr(vs, "_separator", Separator)
+    out = tmp_path / "7.wav"
+    vs._run_separation(tmp_path / "mix.webm", out)
+    assert out.read_bytes() == b"voice"
+    assert [p.name for p in tmp_path.iterdir()] == ["7.wav"]

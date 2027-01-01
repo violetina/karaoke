@@ -39,6 +39,9 @@ from karaoke.postprocess_worker import _get_cached_audio_path
 #: sanity bound, not a tolerance anyone should need to widen.
 MAX_DURATION_DRIFT_S = 1.0
 
+#: Largest difference between the audio file and the library's duration.
+MAX_VERSION_DRIFT_S = 3.0
+
 NOTICEABLE_S = 0.3  # same threshold eval_align.py uses for "a singer would notice"
 
 
@@ -49,13 +52,14 @@ def candidate_tracks(conn, limit: int) -> list[dict]:
     rows = conn.execute(
         """
         SELECT l.track_id, l.synced_lyrics, l.plain_lyrics,
-               t.artist, t.title
+               t.artist, t.title, t.duration, a.bpm
         FROM lyrics l
         JOIN tracks t ON t.track_id = l.track_id
+        LEFT JOIN track_analysis a ON a.track_id = t.track_id
         WHERE l.kind = 'approved' AND l.source = 'lrclib'
           AND l.synced_lyrics IS NOT NULL AND l.synced_lyrics != ''
           AND l.plain_lyrics IS NOT NULL AND l.plain_lyrics != ''
-        ORDER BY l.track_id
+        ORDER BY md5(l.track_id::text)
         """
     ).fetchall()
 
@@ -127,22 +131,21 @@ def score(produced: list[tuple[float, str]],
     }
 
 
-def run_one_condition(audio_path: Path, plain: str, language: Optional[str],
-                      model_size: str, total_duration: Optional[float]) -> dict:
+def run_one_condition(audio_path: Path, lines: list[str], language: Optional[str],
+                      model_size: str, total_duration: Optional[float],
+                      bpm: Optional[float]) -> dict:
     """Transcribe + align one audio file; return timing and anchoring stats.
     Whisper settings (model_size, language, and everything else left at
     whisper_sync's defaults) are identical for the mix and the vocals calls --
     only the audio path differs."""
-    lines = [ln for ln in plain.splitlines() if ln.strip()]
-
     t0 = time.time()
     words = whisper_sync.transcribe_to_words(
-        str(audio_path), text=plain, model_size=model_size, language=language)
+        str(audio_path), text="\n".join(lines), model_size=model_size, language=language)
     whisper_s = time.time() - t0
 
     report: dict = {}
     produced = lyric_align.align_lines(
-        lines, words, total_duration=total_duration, report=report)
+        lines, words, total_duration=total_duration, bpm=bpm, report=report)
 
     return {
         "whisper_s": whisper_s,
@@ -181,9 +184,21 @@ def evaluate(limit: int, model_size: str) -> int:
             print("  no parseable ground-truth timings; skipped\n")
             continue
 
+        # LRCLIB timings belong to one version of a song; another edit would
+        # score both conditions against the wrong clock.
+        if (mix_duration and row["duration"]
+                and abs(mix_duration - row["duration"]) > MAX_VERSION_DRIFT_S):
+            print(f"  audio is {mix_duration:.0f}s, library says "
+                  f"{row['duration']:.0f}s: another version; skipped\n")
+            continue
+        # The words of the timed lines themselves, so produced and true lines
+        # pair one to one. plain_lyrics can have a different number of lines.
+        truth = [(t, text) for t, text in truth if text.strip()]
+        lines = [text for _, text in truth]
+
         language = detect_language(plain)
 
-        mix = run_one_condition(audio_path, plain, language, model_size, mix_duration)
+        mix = run_one_condition(audio_path, lines, language, model_size, mix_duration, row["bpm"])
         mix_stats = score(mix["produced"], truth)
 
         t0 = time.time()
@@ -203,8 +218,8 @@ def evaluate(limit: int, model_size: str) -> int:
                       f"({vocals_duration:.1f}s) are not duration-matched; "
                       "vocals condition skipped\n")
             else:
-                vocals = run_one_condition(vocals_path, plain, language, model_size,
-                                           vocals_duration if vocals_duration else mix_duration)
+                vocals = run_one_condition(vocals_path, lines, language, model_size,
+                                           vocals_duration or mix_duration, row["bpm"])
                 vocals_stats = score(vocals["produced"], truth)
 
         if mix_stats is None and vocals_stats is None:

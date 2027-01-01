@@ -310,7 +310,8 @@ def test_use_vocals_is_refused_for_a_transcription(conn, monkeypatch, tmp_path):
     assert pw.run_sync_logic(1, tmp_path / "audio.webm", conn, use_vocals=True) is False
     row = conn.execute("SELECT synced_lyrics FROM lyrics WHERE track_id = 1").fetchone()
     assert not row["synced_lyrics"]
-    assert postprocess_queue.sync_gave_up(1, "one line\ntwo line", conn) is True
+    # The normal sync accepts transcribed text, so a refusal must not block it.
+    assert postprocess_queue.sync_gave_up(1, "one line\ntwo line", conn) is False
 
 
 def test_default_path_is_unchanged_by_the_vocals_option(conn, monkeypatch, tmp_path):

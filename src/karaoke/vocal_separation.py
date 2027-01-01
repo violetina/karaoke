@@ -19,11 +19,11 @@ model) and demucs is a large, optional dependency. This module:
 
 Installing the optional stack::
 
-    pip install --no-deps 'demucs>=4.0.1'
+    pip install --no-deps 'demucs==4.1.0'
 
-``--no-deps`` is required, not optional: demucs pins its own torch/torchaudio/
-numpy/soundfile versions, and installing it normally would replace the torch
-this project already ships for ``karaoke.clap_vector`` (sentence-transformers).
+``--no-deps`` keeps pip from resolving demucs's own ``torch`` requirement, which
+in a clean environment pulled a new multi-gigabyte CUDA build, instead of using
+the torch this project already has for ``karaoke.clap_vector``.
 See the ``vocals`` extra in ``pyproject.toml`` for the rest of what demucs
 needs, without torch/torchaudio in that list.
 """
@@ -45,9 +45,9 @@ _MODEL_NAME = "htdemucs"
 _INSTALL_HINT = (
     "Vocal separation needs the optional demucs package, which is not "
     "installed or failed to import. Install it with:\n"
-    "    pip install --no-deps 'demucs>=4.0.1'\n"
-    "(--no-deps on purpose: demucs pins its own torch/torchaudio/numpy and "
-    "would otherwise replace the torch already installed for CLAP embeddings. "
+    "    pip install --no-deps 'demucs==4.1.0'\n"
+    "(--no-deps on purpose: pip could otherwise replace the torch already "
+    "installed for CLAP embeddings. "
     "See the 'vocals' extra in pyproject.toml for its other dependencies.)"
 )
 
@@ -97,7 +97,9 @@ def _run_separation(audio_path: Path, out_path: Path) -> None:
     if vocals is None:
         raise RuntimeError("demucs did not produce a 'vocals' stem")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    # save_audio picks the format from the suffix and rejects anything unknown,
+    # so the temporary name has to end in .wav too.
+    tmp_path = out_path.with_name(out_path.stem + ".tmp.wav")
     save_audio(vocals, str(tmp_path), samplerate=separator.samplerate)
     os.replace(tmp_path, out_path)
 
