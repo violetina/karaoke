@@ -298,6 +298,7 @@ k8s-undeploy: ## Remove the karaoke API from the cluster (keeps the PVC)
 # --- Blue/green kind upgrade (scripts/kind_bg) -------------------------------
 # COLOR selects the cluster: legacy=karaoke (blue), new=karaoke-green.
 COLOR ?= green
+CLUSTERS ?= $(HOME)/projects/agent-flight-control/infra/clusters
 BG_CLUSTER = $(if $(filter legacy,$(COLOR)),karaoke,karaoke-$(COLOR))
 BG_IP = 172.30.0.$(if $(filter blue legacy,$(COLOR)),11,12)
 BG_CONTEXT = kind-$(BG_CLUSTER)
@@ -309,13 +310,8 @@ kustomize-check: ## Render both blue/green overlays (catches kustomize/helm erro
 kind-backup: ## Full backup of a cluster (CTX=kind-karaoke-green; default = COLOR)
 	bash scripts/kind_bg/backup.sh $(or $(CTX),$(BG_CONTEXT))
 
-kind-create: ## Create a kind cluster for COLOR (green|blue)
-	@if grep -q 'disableDefaultCNI: true' deploy/kind/cluster-$(COLOR).yaml; then \
-		bash scripts/kind_bg/create_cilium.sh deploy/kind/cluster-$(COLOR).yaml $(BG_IP); \
-	else \
-		kind create cluster --config deploy/kind/cluster-$(COLOR).yaml && \
-		docker network connect --ip $(BG_IP) karaoke-net $(BG_CLUSTER)-control-plane; \
-	fi
+kind-create: ## Create a kind cluster for COLOR (green|blue) with OpenTofu, then load the API image
+	$(CLUSTERS)/cluster.sh apply $(COLOR)
 	kind load docker-image $(IMAGE) --name $(BG_CLUSTER)
 
 kind-deploy: ## Render+apply the COLOR overlay (server-side) to its cluster

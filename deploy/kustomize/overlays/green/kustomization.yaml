@@ -12,3 +12,4 @@ resources:
   - opensearch-dashboards
   - external-secrets
   - external-secrets-store
+  - gateway
