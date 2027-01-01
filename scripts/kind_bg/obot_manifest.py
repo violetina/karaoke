@@ -28,6 +28,7 @@ DROP_META = (
 )
 
 
+GENERATED = {("ConfigMap", "kube-root-ca.crt"), ("ServiceAccount", "default")}
 OBOT_PUBLIC_URL = "http://obot.karaoke.internal:30080"
 
 
@@ -62,6 +63,17 @@ def clean(obj: dict, ip: str) -> dict:
     return obj
 
 
+def drop_managed(obj: dict) -> dict:
+    """Leave out what the target cluster makes itself: External Secrets' secrets, the cluster CA, default accounts."""
+    if obj.get("kind") == "List":
+        obj["items"] = [
+            i for i in obj.get("items", [])
+            if not any(o.get("kind") == "ExternalSecret" for o in i.get("metadata", {}).get("ownerReferences", []))
+            and (i.get("kind"), i.get("metadata", {}).get("name")) not in GENERATED
+        ]
+    return obj
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backup", required=True, type=Path)
@@ -81,7 +93,9 @@ def main() -> None:
         for src in files:
             if not src.exists():
                 raise SystemExit(f"missing captured manifest: {src}")
-            docs = [clean(doc, args.ip) for doc in yaml.safe_load_all(src.read_text()) if doc]
+            docs = [clean(drop_managed(doc), args.ip) for doc in yaml.safe_load_all(src.read_text()) if doc]
+            if all(d.get("kind") == "List" and not d["items"] for d in docs):
+                continue  # kubectl apply fails on an empty list
             (dst_dir / src.name).write_text(yaml.safe_dump_all(docs, sort_keys=False))
 
 
