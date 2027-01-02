@@ -69,10 +69,8 @@ def karaoke_main(argv: Optional[list[str]] = None) -> int:
                     help="sync lyrics to the track currently playing on Spotify")
     ap.add_argument("--player", "-p", action="store_true",
                     help="get current song from any desktop player via playerctl (MPRIS)")
-    ap.add_argument("--player-follow", action="store_true",
-                    help="continuously follow desktop player via playerctl (MPRIS)")
-    ap.add_argument("--player-sync", action="store_true",
-                    help="continuously sync to desktop player position via playerctl (MPRIS)")
+    ap.add_argument("--player-sync", "--player-follow", action="store_true",
+                    help="follow the desktop player song after song, lyrics at its position (MPRIS)")
     ap.add_argument("--radio", "-r", action="store_true",
                     help="continuously follow live audio (mic): re-identify + re-sync as songs change")
     ap.add_argument("--follow-queue", action="store_true",
@@ -140,14 +138,9 @@ def karaoke_main(argv: Optional[list[str]] = None) -> int:
         play_spotify_loop(offset=args.offset, use_cache=not args.no_cache)
         return 0
 
-    if args.player_follow:
-        from .player_follow import play_playerctl_follow
-        play_playerctl_follow(use_cache=not args.no_cache)
-        return 0
-
     if args.player_sync:
         from .player_sync import play_synced_to_player
-        play_synced_to_player(use_cache=not args.no_cache)
+        play_synced_to_player(use_cache=not args.no_cache, offset=args.offset)
         return 0
 
     ref = _resolve(args)
