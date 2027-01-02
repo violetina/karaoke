@@ -204,8 +204,10 @@ def rebuild(conn, os_client, *, alias: str = ARTIST_INDEX) -> dict[str, Any]:
         log.warning("artist index: %d document(s) failed, first: %s", len(errors), errors[0])
     os_client.indices.refresh(index=new)
     old = []
-    if os_client.indices.exists_alias(name=alias):
-        old = list(os_client.indices.get_alias(name=alias))
+    # Name the indices: without them OpenSearch checks every index, which the
+    # karaoke login may not do (403).
+    if os_client.indices.exists_alias(name=alias, index=f"{alias}-*"):
+        old = list(os_client.indices.get_alias(name=alias, index=f"{alias}-*"))
     elif os_client.indices.exists(index=alias):
         # A plain index squatting on the alias name cannot be aliased over.
         os_client.indices.delete(index=alias)
@@ -226,7 +228,7 @@ def upsert(conn, os_client, mbids: list[str], *, alias: str = ARTIST_INDEX) -> i
     """
     from opensearchpy import helpers
 
-    if not mbids or not os_client.indices.exists_alias(name=alias):
+    if not mbids or not os_client.indices.exists_alias(name=alias, index=f"{alias}-*"):
         return 0
     docs = build_documents(conn, mbids=mbids)
     ok, _ = helpers.bulk(os_client, ({"_index": alias, "_id": d["mbid"], "_source": d}

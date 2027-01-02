@@ -86,6 +86,25 @@ def test_rebuild_fills_a_fresh_index_then_moves_the_alias(monkeypatch):
     assert result["documents"] == 2 and result["failed"] == 0
 
 
+def test_alias_checks_name_our_own_indices(monkeypatch):
+    """Without an index the check covers all indices, and the login gets a 403."""
+    from opensearchpy import helpers
+
+    def only_ours(name, index=None):
+        if index != "karaoke-artists-*":
+            raise PermissionError("403: alias check over all indices")
+        return True
+
+    osc = MagicMock()
+    osc.indices.exists_alias.side_effect = only_ours
+    osc.indices.get_alias.side_effect = lambda name, index=None: only_ours(name, index) and {"karaoke-artists-1": {}}
+    monkeypatch.setattr(ix, "build_documents", lambda conn, mbids=None: [{"mbid": "m1"}])
+    monkeypatch.setattr(helpers, "bulk", lambda *a, **k: (1, []))
+
+    assert ix.upsert(None, osc, ["m1"]) == 1
+    assert ix.rebuild(None, osc)["replaced"] == ["karaoke-artists-1"]
+
+
 def test_search_combines_as_you_type_and_fuzzy_and_drops_empty_filters():
     osc = MagicMock()
     osc.search.return_value = {"hits": {"hits": [{"_source": {"name": "Phoenix"}, "_score": 3.0}]}}
