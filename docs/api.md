@@ -234,10 +234,6 @@ Scene images (`1.png`, `2.png`) come from `scripts/generate_mood_images.py`. It 
 
 ::: karaoke.musictheory
 
-## Follow-Mode Playback Controller
-
-::: karaoke.player_follow
-
 ## Browser Kiosk & Media Player Launcher
 
 ::: karaoke.player_open

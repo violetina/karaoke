@@ -162,7 +162,8 @@ make tui                                    # interactive karaoke TUI
 make admin                                  # operations and worker management
 make dj                                     # terminal AI DJ chat
 karaoke "R.E.M. - Losing My Religion"         # resolve a song and render its lyrics
-karaoke --player                            # follow a desktop MPRIS player
+karaoke --player                            # lyrics for the song in a desktop player
+karaoke --player-sync                       # keep following that player, song after song
 karaoke --spotify                           # follow Spotify playback
 karaoke --listen                            # identify room audio through songrec
 karaoke --output                            # identify audio playing on this machine

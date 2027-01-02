@@ -217,7 +217,6 @@ def human_readable_title(module_name: str) -> str:
         "musictheory": "Musical Scales, Keys, and Theory Helpers",
         "osclient": "OpenSearch Client & Index Management",
         "player": "Terminal Karaoke Player & Synced Display",
-        "player_follow": "Follow-Mode Playback Controller",
         "player_open": "Browser Kiosk & Media Player Launcher",
         "player_sync": "Synced Playback State Coordination",
         "playerctl": "MPRIS / Media Controller Client",
